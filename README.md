@@ -93,7 +93,7 @@ short-lived signed token ([ADR-0011](docs/adr/0011-deployment-render.md)).
 Run it locally alongside the Django site, in a second terminal:
 
 ```sh
-export GEMINI_API_KEY="your-key"            # or set it in .env
+export ANTHROPIC_API_KEY="your-key"         # or set it in .env
 export HANDOFF_SECRET="any-shared-string"   # must match the Django site's value
 export HYNTOR_SITE_URL="http://localhost:8000"
 streamlit run tutor_chat/tutor.py --server.port 8501
@@ -102,8 +102,58 @@ streamlit run tutor_chat/tutor.py --server.port 8501
 Then set `TUTOR_CHAT_URL="http://localhost:8501"` in `.env`, restart Django, sign in, and use the
 "Open the AI tutor" link. Opening `http://localhost:8501` directly is refused: there is no token.
 
-Without `GEMINI_API_KEY` the tutor says it is not configured rather than crashing, and the rest of
-Hyntor works normally.
+Without `ANTHROPIC_API_KEY` the tutor says it is not configured rather than crashing, and the rest of
+Hyntor works normally. The same key belongs in `.env` for the Django site too: the session API answers
+through [`tutor/provider.py`](tutor/provider.py), so it calls the model itself
+([ADR-0013](docs/adr/0013-ai-provider-claude.md)).
+
+The model is Claude, through the official `anthropic` SDK. Both callers go through one module,
+[`tutor_chat/claude.py`](tutor_chat/claude.py), so the model and the token budget are set in one place.
+`ANTHROPIC_MODEL` overrides the default if you need to pin a different one.
+
+## Uploaded files and the tutor
+
+A file uploaded to a course library is read and indexed as it arrives
+([ADR-0006](docs/adr/0006-text-extraction.md), LIB-2): its text is extracted in-process, split into
+ordered chunks, and the material is marked **Indexed**. Only indexed materials can be found by the
+tutor, which is why the badge on the library page matters.
+
+- **PDF** via `pypdf`, **Word** via `python-docx` (paragraphs *and* tables), **PowerPoint** via
+  `python-pptx` (slide text *and* speaker notes).
+- A file whose text cannot be read is marked **Failed** and kept. The upload still succeeds - the
+  file is the student's, it just is not searchable. The reason is in the server log.
+- Scanned PDFs are images, so they extract nothing and fail with that explanation. There is no OCR.
+
+Materials that did not arrive through an upload - the seeded demo files, or anything uploaded before
+this existed - are indexed with:
+
+```sh
+python manage.py extract_materials            # every pending material
+python manage.py extract_materials --failed   # retry the ones that failed before
+python manage.py extract_materials --all      # re-index everything, replacing chunks
+python manage.py extract_materials --course 3 # one course only
+```
+
+`python manage.py seed` now indexes the demo materials itself, so a fresh database needs none of
+this.
+
+## Class rooms
+
+Each course has a **class room** for the current term: one shared chat for everyone taking it, with
+the tutor in it as a participant ([ADR-0014](docs/adr/0014-class-rooms.md)). Open it from a course
+card on the home page, or from the course library.
+
+- Everyone enrolled in that course **this term** can read and post. Past terms have their own rooms.
+- The tutor answers only a message containing `@tutor`, so students talk to each other for free and
+  the AI is called in when it is wanted.
+- When it answers, it can read **every document shared in that course, from every term**, and is
+  told to name the one it used - so a student can find notes from a term they were not here for.
+- A room explains ideas and declines to produce graded work. It has no hint tiers: a ladder shared
+  by a whole class is not a ladder, so assignment help stays in the private tutor where the tiers
+  are enforced in code. ADR-0014 is honest about the limits of that.
+
+The page works with JavaScript switched off - sending reloads the conversation. With it on, a small
+script polls for new messages so the room updates while you watch it.
 
 ## Deployment
 
@@ -121,7 +171,8 @@ after the first time).
 2. It asks for the two values marked `sync: false`:
    - `SEED_PASSWORD` (hyntor-web): the password for the demo accounts on the live site. Do not reuse the
      README's demo password; the site is public and one account is an admin. Share it with the team privately.
-   - `GEMINI_API_KEY` (hyntor-tutor): optional; without it the tutor shows a setup notice.
+   - `ANTHROPIC_API_KEY` (**both** `hyntor-web` and `hyntor-tutor`): optional; without it the tutor shows a
+     setup notice. Both services need it, because each one calls the model.
 3. **Apply**. The first deploy takes a few minutes. The site is then at the `hyntor-web` URL shown in the
    dashboard. Everything else, including the shared hand-off secret, is wired up by the Blueprint.
 

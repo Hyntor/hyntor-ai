@@ -90,7 +90,7 @@ before the first step, so no step races the database.
 
 ### Why there is no API key in CI
 
-No `GEMINI_API_KEY` is set anywhere in the workflow, deliberately (N9, T6). The suite runs the no-key path, so
+No `ANTHROPIC_API_KEY` is set anywhere in the workflow, deliberately (N9, T6). The suite runs the no-key path, so
 the pipeline cannot spend the team's quota, cannot leak a key into a public log, and cannot fail because a
 third-party service is down. Tutor tests use a fake provider instead.
 
@@ -171,7 +171,8 @@ Naming these is as much a part of the plan as naming what is tested.
 | Not tested | Why |
 | --- | --- |
 | Django, Argon2, psycopg internals | Third-party code with its own suites. We test *our* use of them. |
-| The real Gemini API | Costs quota, needs a secret, and fails for reasons unrelated to our code. A fake provider is used instead. |
+| pypdf, python-docx and python-pptx internals | Same. What is tested is that each one reads the real files in `seed/files/`, and that a file they cannot read becomes a `failed` material rather than an exception (LIB-2). |
+| The real Claude API | Costs quota, needs a secret, and fails for reasons unrelated to our code. A fake provider is used instead. |
 | Browser rendering and CSS | The UI is server-rendered HTML with no JavaScript framework; we assert on the HTML, not on pixels. |
 | Load and performance | Out of scope for this release ([ADR-0009](adr/0009-scope.md)), beyond the one check that a huge password cannot stall a worker. |
 | Deployment | No deployment exists yet (#13). |

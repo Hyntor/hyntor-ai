@@ -1,6 +1,21 @@
 # 0006 Text extraction libraries
 
-**Status:** Proposed, amended by [0010](0010-stack-python-django.md) · **Issue:** #5
+**Status:** Built (LIB-2), amended by [0010](0010-stack-python-django.md) · **Issue:** #5, #22
+
+> Built in [`library/extraction.py`](../../library/extraction.py). Two things differ from what is
+> written below, both decided by 0010 or by building it:
+>
+> - **The libraries are the Python ones** 0010 switched to - `pypdf`, `python-docx`, `python-pptx` -
+>   not the npm packages in the table. The `extractText(fileKind, bytes)` seam survived the change
+>   intact, which is the part this record got right.
+> - **There is no wall-clock timeout**, only caps on pages and characters. A parser stuck inside a C
+>   extension cannot be interrupted by a signal on Windows, and a thread blocked in C code cannot be
+>   killed, so an in-process timeout would leak the thread it was meant to abandon. Bounding the
+>   work is the honest version of the same protection; `MAX_PAGES` says so.
+>
+> One addition worth naming: Word tables and PowerPoint speaker notes are read, not just paragraphs
+> and slide text. The seeded cheat sheet keeps its entire complexity table in a Word table, so a
+> paragraphs-only reader returns the prose around the content and drops the content.
 
 ## Context
 

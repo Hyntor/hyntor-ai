@@ -58,6 +58,7 @@ tables that the ERD does not have. Passwords are hashed with `argon2-cffi` direc
   gone. Development uses SQLite with no server to install; CI and production set `DATABASE_URL` to
   PostgreSQL. N10 is satisfied more simply than before.
 - **0003 AI provider.** Gemini still, through `google-genai` 2.33.0 (Apache-2.0), the official Python SDK.
+  *(Superseded by [0013](0013-ai-provider-claude.md): Claude through `anthropic` 2.14.0.)*
 - **0005 File storage.** The `FileStore` interface becomes Django's storage backend API, which already has
   the local/remote split built in. Vercel Blob is dropped with Vercel (below).
 - **0006 Text extraction.** The original pipeline diagram named pypdf and python-docx and ADR-0006 rejected

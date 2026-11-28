@@ -13,7 +13,7 @@
 #   SEED_PASSWORD         on hyntor-web    password for the demo accounts on the public site
 #   GOOGLE_CLIENT_ID      on hyntor-web    sign in with Google (optional; hides the button if unset)
 #   GOOGLE_CLIENT_SECRET  on hyntor-web
-#   GEMINI_API_KEY        on hyntor-tutor
+#   ANTHROPIC_API_KEY     on both services the tutor's replies (ADR-0003)
 #
 # Continuous deployment (#13): both services deploy from main, and only after GitHub reports that
 # the ci workflow passed on that commit (autoDeployTrigger: checksPass). A red build never ships.
@@ -80,7 +80,11 @@ services:
         sync: false
       - key: GOOGLE_CLIENT_SECRET
         sync: false
-      # No GEMINI_API_KEY here on purpose: the Django service never calls the model.
+      # Set this in the Render dashboard. The Django service calls the model itself now, through
+      # tutor/provider.py, so the session API needs the key as much as the tutor page does. Until
+      # it is set, the tutor says it is not configured rather than crashing.
+      - key: ANTHROPIC_API_KEY
+        sync: false
 
   # ---------------------------------------------------------------- Streamlit tutor
   - type: web
@@ -115,6 +119,6 @@ services:
       - key: HYNTOR_SITE_URL
         value: https://hyntor-web.onrender.com
       # Set this in the Render dashboard. Until it is set, the tutor says it is not configured
-      # rather than crashing.
-      - key: GEMINI_API_KEY
+      # rather than crashing. The same value goes on hyntor-web.
+      - key: ANTHROPIC_API_KEY
         sync: false

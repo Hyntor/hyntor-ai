@@ -333,10 +333,7 @@ with st.sidebar:
                     save_col, delete_col = st.columns(2)
                     with save_col:
                         if st.button("💾 Save", key=f"mem_save_{m['id']}"):
-                            new_embedding = memory.embed_text(client, edited_content)
-                            memory.update_memory(
-                                USER_KEY, m["id"], memory_type, edited_content, new_embedding
-                            )
+                            memory.update_memory(USER_KEY, m["id"], memory_type, edited_content)
                             st.rerun()
                     with delete_col:
                         if st.button("🗑️ Delete", key=f"mem_delete_{m['id']}"):
@@ -392,7 +389,7 @@ if prompt := st.chat_input("Yo we can chat here..."):
         for m in st.session_state.context
     ]
 
-    relevant_memories = memory.retrieve_relevant_memories(client, USER_KEY, prompt)
+    relevant_memories = memory.retrieve_relevant_memories(USER_KEY, prompt)
 
     knowledge_filename, retrieval_tokens = get_knowledge_file(prompt)
     st.session_state.total_tokens += retrieval_tokens

@@ -17,7 +17,8 @@ from django.utils import timezone
 from accounts.models import PlatformRole, University, User
 from accounts.passwords import hash_password
 from courses.models import Course, CourseRole, Enrollment
-from library.models import FileKind, Material
+from library import extraction
+from library.models import ExtractionStatus, FileKind, Material
 
 SEED_FILES_DIR = Path(settings.BASE_DIR) / "seed" / "files"
 
@@ -148,8 +149,7 @@ class Command(BaseCommand):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(data)
 
-            # Extraction (LIB-2) indexes pending materials; the seed only registers them.
-            Material.objects.get_or_create(
+            material, _created = Material.objects.get_or_create(
                 course=course,
                 sha256=sha256,
                 defaults={
@@ -160,6 +160,11 @@ class Command(BaseCommand):
                     "byte_size": len(data),
                 },
             )
+
+            # Index it here rather than leaving it pending (LIB-2). A demo whose tutor cannot read
+            # the demo's own materials is not much of a demo, and this is what the deploy runs.
+            if material.extraction_status != ExtractionStatus.INDEXED:
+                extraction.try_index(material)
 
         emails = ", ".join(email for _, email, _, _ in USERS)
         self.stdout.write(self.style.SUCCESS(f"Seeded {len(catalogue)} CSCI courses. Sign in as {emails}"))

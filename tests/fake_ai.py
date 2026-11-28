@@ -57,11 +57,11 @@ class FakeAiProvider:
         return self.calls[-1].prompt
 
     def as_reply_for(self):
-        """This fake as a `reply_for(session, history)` callable, the shape tutor/provider.py has.
+        """This fake as a `reply_for(session, history, tier)` callable, the shape tutor/provider.py has.
 
-        The provider module (TUT-1, #25) is not written yet, so the tutor calls a plain function
-        rather than an object. Rather than keep a second fake for that shape, this wraps the same
-        one: the script and the recorded calls work exactly as they do for generate().
+        The provider is a plain function rather than an object (TUT-1, #25), so rather than keep a
+        second fake for that shape, this wraps the same one: the script and the recorded calls work
+        exactly as they do for generate().
 
         The last student message becomes the prompt, and the conversation and the tier the server
         decided are kept on the call as options, so a test can assert on what the tutor was given:

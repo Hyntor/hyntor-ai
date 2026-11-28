@@ -1,6 +1,10 @@
 # Dependencies of the tutor service only. It runs as its own process and does not import Django.
-# Versions checked on PyPI on 2026-10-24.
+# Versions checked on PyPI on 2026-10-24; anthropic on 2026-11-28.
 streamlit==1.66.1
+anthropic==2.14.0
+
+# Still here for AI_Chatbot.py, the richer retrieval chatbot kept for TUT-3 and TUT-7, and for the
+# memory extraction it calls. The tutor page students actually use is on Claude (ADR-0003).
 google-genai==2.33.0
 pypdf==6.21.2
 python-dotenv==1.2.4

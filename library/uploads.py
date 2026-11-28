@@ -16,6 +16,7 @@ from django.core.files.storage import FileSystemStorage
 from django.core.files.uploadhandler import FileUploadHandler, StopUpload
 from django.db import IntegrityError, transaction
 
+from library import extraction
 from library.models import FileKind, Material
 
 MAX_BYTES = 25 * 1024 * 1024  # C3. The limit students are told, so it is stated in MB in the message.
@@ -156,5 +157,9 @@ def add_material(*, course, uploader, data: bytes, filename: str, title: str = "
         # Two people uploaded the same file at the same moment and the other request won.
         raise DuplicateMaterial(Material.objects.get(course=course, sha256=sha256)) from None
 
-    # Extraction (LIB-2, #22) starts here once it exists. Until then new materials stay pending.
+    # Extraction (LIB-2, #22). Synchronous and in-process, which is what ADR-0006 chose: there is
+    # no worker queue to put it on, and a student who has just uploaded notes expects the tutor to
+    # know them. It runs after the row is committed and never raises - a file whose text cannot be
+    # read is still a file the student shared, so the material is kept and marked `failed`.
+    extraction.try_index(material)
     return material

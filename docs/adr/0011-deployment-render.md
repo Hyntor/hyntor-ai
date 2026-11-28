@@ -22,7 +22,8 @@ than rewritten.
 | `hyntor-db` | PostgreSQL, used by Django. |
 
 The Blueprint is in the repository, so the deployment is reviewed in pull requests instead of configured by
-clicking around a dashboard. The only value set by hand is `GEMINI_API_KEY`.
+clicking around a dashboard. The only value set by hand is the model key - `GEMINI_API_KEY` when this was
+written, now `ANTHROPIC_API_KEY` on both services ([0013](0013-ai-provider-claude.md)).
 
 ### Sign-in across two services
 
@@ -54,10 +55,13 @@ cannot reach another person's row.
 
 - **0003 AI provider.** Still Gemini through `google-genai`, but called from the tutor service, not from
   Django. The models in use are `gemini-3.6-flash` for replies and `gemini-3.1-flash-lite` for routing and
-  summarizing.
+  summarizing. *(Superseded by [0013](0013-ai-provider-claude.md): the provider is Claude, and the Django
+  service calls it too, so the key is needed on both services.)*
 - **0004 Retrieval.** This ADR said keyword matching and no embeddings. The tutor uses `gemini-embedding-001`
   with cosine similarity for long-term memory, and an LLM router over filenames for the knowledge base.
   0004's reasoning still holds for *course materials*, which are not wired up yet; the exception is memory.
+  *(The memory exception is withdrawn by [0013](0013-ai-provider-claude.md): Anthropic has no embeddings
+  endpoint, so memory is keyword-matched like everything else.)*
 - **0010.** One language, but now two deployables. The cohesion argument in 0010 was about code nobody can
   explain, and both services are Python written by the team; still, M4 grades architectural cohesion, and
   two services with separate user handling is the weakest point in the current design.

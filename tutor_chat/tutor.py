@@ -1,7 +1,7 @@
 """The Hyntor tutor: a simple chat page.
 
 This is the page the Django site hands people to. It checks the signed hand-off token, shows a chat
-box, and answers with Gemini. A student can attach one PDF or TXT file to the session (#62);
+box, and answers with Claude. A student can attach one PDF or TXT file to the session (#62);
 course materials, hint tiers and citations are not here yet - that is TUT-3 and TUT-7. The
 richer retrieval chatbot in AI_Chatbot.py is kept for that work.
 
@@ -10,18 +10,20 @@ Run it alongside the Django site:
     streamlit run tutor_chat/tutor.py --server.port 8501
 """
 
+import logging
 import os
 
 import attachments
-import gemini
+import claude
 import handoff
 import streamlit as st
 from dotenv import load_dotenv
 
 load_dotenv()
 
+log = logging.getLogger(__name__)
+
 HANDOFF_SECRET = os.environ.get("HANDOFF_SECRET", "")
-MODEL = os.environ.get("GEMINI_MODEL") or "gemini-3.6-flash"
 
 # On Render only the hostname is supplied, so an https:// address is built from it.
 _SITE_HOST = os.environ.get("HYNTOR_SITE_HOST", "")
@@ -88,55 +90,35 @@ def signed_in_user() -> dict:
     return user
 
 
-# st.cache_resource: Keeps one shared object per server process instead of rebuilding it each rerun.
-@st.cache_resource
-def gemini_client():
-    """One client per server process, built only when a key is configured."""
-    from google import genai
-
-    return genai.Client()
-
-
-def ai_is_configured() -> bool:
-    """Whether a Gemini key is available.
-
-    Checked rather than assumed, so the page still renders a working chat box with a clear
-    placeholder reply when no key is set (G6). A missing key is a setup state, not a crash.
-    """
-    return bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
-
-
 def answer(question: str, history: list[dict], document: str = "") -> str:
     """The tutor's reply. Without a key the page still works, and says why it cannot answer (G6)."""
-    if not ai_is_configured():
+    if not claude.is_configured():
         return (
             "The AI is not connected on this site yet, so I cannot answer properly. "
-            "An administrator needs to add a Gemini key. Everything else here works."
+            "An administrator needs to add an Anthropic key. Everything else here works."
         )
 
-    from google.genai import types
-
-    contents = [
-        {"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
-        for m in history
+    # The page opens with a greeting from the tutor, but that is a flourish in the interface rather
+    # than something the model said, so a leading assistant turn is not sent back as conversation.
+    turns = history[1:] if history and history[0]["role"] == "assistant" else history
+    messages = [
+        {"role": "assistant" if m["role"] == "assistant" else "user", "content": m["content"]} for m in turns
     ]
-    # The attachment rides on the system instruction, not the conversation, so the student cannot
+    # The attachment rides on the system prompt, not the conversation, so the student cannot
     # overwrite it with a later message.
     instruction = SYSTEM_PROMPT + document
     try:
-        # Retried on a transient failure, and logged with its real status, in gemini.generate.
-        response = gemini.generate(
-            lambda: gemini_client().models.generate_content(
-                model=MODEL,
-                contents=contents,
-                config=types.GenerateContentConfig(system_instruction=instruction),
-            )
-        )
-        return response.text or "I did not manage to answer that. Try rephrasing it?"
+        reply = claude.generate(instruction, messages)
+    except claude.Declined:
+        # Rare on coursework, but a refusal must not read as a crash.
+        return "I am not able to help with that one. Try asking about your course material instead."
     except Exception as exc:  # noqa: BLE001 - any provider failure must stay inside the chat
         # A provider outage should read as a message in the conversation, not a crashed page. The
         # detail is in the log; the student gets the short version.
+        log.exception("The Claude call failed")
         return f"I could not reach the AI service just now ({type(exc).__name__}). Please try again."
+
+    return reply or "I did not manage to answer that. Try rephrasing it?"
 
 
 user = signed_in_user()
@@ -145,7 +127,7 @@ st.title("Hyntor tutor")
 # st.caption: Renders small grey text.
 st.caption(f"Signed in as {user.get('name') or user.get('email')}")
 
-if not ai_is_configured():
+if not claude.is_configured():
     # st.warning: Renders a yellow warning box.
     st.warning("The AI is not connected on this site yet. The chat works, but answers are placeholders.")
 

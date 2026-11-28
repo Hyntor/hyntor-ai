@@ -7,11 +7,16 @@ delete every other user's memories from the sidebar.
 
 Every function therefore takes `user_key` first. Updates and deletes match on BOTH the row id and
 the user_key, so a guessed or forged id still cannot reach another person's row.
+
+Memories are found by keyword overlap, not by embedding. That is what ADR-0004 decided for this
+scope, and dropping the vectors means the store needs no embedding provider of its own: one key to
+configure, no column to re-embed when the model changes, and nothing to migrate when it does.
+`retrieve_relevant_memories` says what the trade costs.
 """
 
 import json
-import math
 import os
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -33,8 +38,66 @@ def _db_path() -> str:
     return os.environ.get("MEMORY_DB_PATH") or DEFAULT_DB_PATH
 
 
-EMBEDDING_MODEL = "gemini-embedding-001"
 EXTRACTION_MODEL = "gemini-3.1-flash-lite"
+
+# Words too common to tell one memory from another. Words shorter than three letters are dropped by
+# length in `_terms`, so this list only needs the common longer ones.
+STOPWORDS = frozenset(
+    {
+        "about",
+        "all",
+        "and",
+        "any",
+        "are",
+        "been",
+        "being",
+        "but",
+        "can",
+        "could",
+        "did",
+        "does",
+        "doing",
+        "for",
+        "from",
+        "get",
+        "got",
+        "has",
+        "have",
+        "here",
+        "how",
+        "into",
+        "its",
+        "just",
+        "like",
+        "more",
+        "most",
+        "much",
+        "not",
+        "should",
+        "some",
+        "than",
+        "that",
+        "the",
+        "their",
+        "them",
+        "then",
+        "there",
+        "they",
+        "this",
+        "was",
+        "were",
+        "what",
+        "when",
+        "which",
+        "who",
+        "why",
+        "will",
+        "with",
+        "would",
+        "you",
+        "your",
+    }
+)
 
 MEMORY_TYPES = ("semantic", "procedural", "episodic")
 
@@ -88,7 +151,6 @@ def _connect():
             user_key TEXT NOT NULL,
             memory_type TEXT NOT NULL,
             content TEXT NOT NULL,
-            embedding TEXT NOT NULL,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         )
@@ -100,6 +162,12 @@ def _connect():
     if "user_key" not in columns:
         conn.execute("ALTER TABLE memories ADD COLUMN user_key TEXT NOT NULL DEFAULT ''")
 
+    # A store written while memories were compared by embedding still has that column, and it is
+    # NOT NULL - so an insert that no longer supplies a vector would be rejected by it. Dropped
+    # rather than left to rot: the memories themselves are the part worth keeping.
+    if "embedding" in columns:
+        conn.execute("ALTER TABLE memories DROP COLUMN embedding")
+
     conn.execute("CREATE INDEX IF NOT EXISTS memories_by_user ON memories (user_key)")
 
     try:
@@ -109,52 +177,30 @@ def _connect():
         conn.close()
 
 
-def embed_text(client, text: str, task_type: str = "RETRIEVAL_DOCUMENT") -> list[float]:
-    """Turn text into a vector so memories can be compared by meaning rather than wording.
-
-    task_type tells Gemini which side of the comparison this is: stored memories are documents,
-    a live question is a query. Using the wrong one makes the scores less reliable.
-    """
-    response = client.models.embed_content(
-        model=EMBEDDING_MODEL,
-        contents=text,
-        config=types.EmbedContentConfig(task_type=task_type),
-    )
-    return response.embeddings[0].values
+def _terms(text: str) -> set[str]:
+    """The words worth matching on: lowercased, three letters or more, minus the common ones."""
+    return {w for w in re.findall(r"[a-z0-9']+", text.lower()) if len(w) >= 3 and w not in STOPWORDS}
 
 
-def _cosine_similarity(a: list[float], b: list[float]) -> float:
-    # strict=False keeps the original behaviour; both vectors come from the same embedding model.
-    dot = sum(x * y for x, y in zip(a, b, strict=False))
-    norm_a = math.sqrt(sum(x * x for x in a))
-    norm_b = math.sqrt(sum(y * y for y in b))
-    if norm_a == 0 or norm_b == 0:
-        return 0.0
-    return dot / (norm_a * norm_b)
-
-
-def add_memory(user_key: str, memory_type: str, content: str, embedding: list[float]) -> None:
+def add_memory(user_key: str, memory_type: str, content: str) -> None:
     """Store one new memory for this user."""
     now = datetime.now(UTC).isoformat()
     with _connect() as conn:
         conn.execute(
-            "INSERT INTO memories (user_key, memory_type, content, embedding, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (user_key, memory_type, content, json.dumps(embedding), now, now),
+            "INSERT INTO memories (user_key, memory_type, content, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (user_key, memory_type, content, now, now),
         )
 
 
-def update_memory(
-    user_key: str, memory_id: int, memory_type: str, content: str, embedding: list[float]
-) -> None:
-    """Rewrite one of this user's memories, re-embedded so it can still be found by meaning."""
+def update_memory(user_key: str, memory_id: int, memory_type: str, content: str) -> None:
+    """Rewrite one of this user's memories."""
     now = datetime.now(UTC).isoformat()
     with _connect() as conn:
         # Matching on user_key as well as id means a forged id cannot edit someone else's memory.
         conn.execute(
-            "UPDATE memories SET memory_type = ?, content = ?, embedding = ?, updated_at = ? "
-            "WHERE id = ? AND user_key = ?",
-            (memory_type, content, json.dumps(embedding), now, memory_id, user_key),
+            "UPDATE memories SET memory_type = ?, content = ?, updated_at = ? WHERE id = ? AND user_key = ?",
+            (memory_type, content, now, memory_id, user_key),
         )
 
 
@@ -181,32 +227,41 @@ def get_all_memories(user_key: str) -> list[dict]:
     return [{"id": r[0], "memory_type": r[1], "content": r[2], "updated_at": r[3]} for r in rows]
 
 
-def retrieve_relevant_memories(client, user_key: str, query: str, top_k: int = 5) -> list[dict]:
-    """The memories most related to this question.
+def retrieve_relevant_memories(user_key: str, query: str, top_k: int = 5) -> list[dict]:
+    """The memories that share wording with this question, best match first.
 
-    Every one of this user's memories is scored by cosine similarity against the question and the
-    best few are returned. Fine for a personal store of tens of memories; a real index would be
-    needed before it grew to thousands.
+    Keyword overlap, not embeddings (ADR-0004). What that costs is real and worth naming: "car" no
+    longer finds a memory about an "automobile", because a memory has to share an actual word with
+    the question to be found at all.
+
+    What it buys, besides one fewer provider: a memory with nothing in common scores zero and is
+    left out, so an unrelated question adds nothing to the prompt. Cosine similarity had no such
+    floor - it always returned its top few, however little they had to do with the question.
+
+    Fine for a personal store of tens of memories. A real index would be needed well before it
+    grew to thousands.
     """
+    wanted = _terms(query)
+    if not wanted:
+        return []
+
     with _connect() as conn:
         rows = conn.execute(
-            "SELECT id, memory_type, content, embedding FROM memories WHERE user_key = ?",
+            "SELECT id, memory_type, content, updated_at FROM memories WHERE user_key = ?",
             (user_key,),
         ).fetchall()
 
-    if not rows:
-        return []
-
-    query_embedding = embed_text(client, query, task_type="RETRIEVAL_QUERY")
-
     scored = []
-    for row_id, memory_type, content, embedding_json in rows:
-        embedding = json.loads(embedding_json)
-        score = _cosine_similarity(query_embedding, embedding)
-        scored.append((score, {"id": row_id, "memory_type": memory_type, "content": content}))
+    for row_id, memory_type, content, updated_at in rows:
+        shared = len(wanted & _terms(content))
+        if shared:
+            memory = {"id": row_id, "memory_type": memory_type, "content": content}
+            # updated_at breaks ties newest-first, so a corrected memory outranks the stale one it
+            # was meant to replace when both match the question equally well.
+            scored.append((shared, updated_at, memory))
 
-    scored.sort(key=lambda x: x[0], reverse=True)
-    return [memory for _, memory in scored[:top_k]]
+    scored.sort(key=lambda row: (row[0], row[1]), reverse=True)
+    return [memory for _, _, memory in scored[:top_k]]
 
 
 def format_memories_for_prompt(memories: list[dict]) -> str:
@@ -263,10 +318,8 @@ def extract_memories(client, user_key: str, conversation_messages: list[dict]) -
         memory_id = op.get("memory_id")
 
         if action == "add" and content and memory_type in MEMORY_TYPES:
-            embedding = embed_text(client, content)
-            add_memory(user_key, memory_type, content, embedding)
+            add_memory(user_key, memory_type, content)
         elif action == "update" and memory_id and content and memory_type in MEMORY_TYPES:
-            embedding = embed_text(client, content)
-            update_memory(user_key, memory_id, memory_type, content, embedding)
+            update_memory(user_key, memory_id, memory_type, content)
         elif action == "delete" and memory_id:
             delete_memory(user_key, memory_id)

@@ -1,6 +1,11 @@
 # 0004 Retrieval: keyword matching over chunks
 
-**Status:** Proposed · **Issue:** #5
+**Status:** Proposed; amended by [0011](0011-deployment-render.md), reaffirmed by
+[0013](0013-ai-provider-claude.md) · **Issue:** #5
+
+> 0011 carved out an exception to "no embeddings" for long-term memory. 0013 withdrew it: Anthropic has
+> no embeddings endpoint, so memory is scored by keyword overlap like everything else, and this ADR's
+> decision holds without exception again.
 
 ## Context
 

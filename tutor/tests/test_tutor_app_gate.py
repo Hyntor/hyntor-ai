@@ -40,11 +40,11 @@ class TutorGateTests(SimpleTestCase):
         self.addCleanup(self._memory_dir.cleanup)
 
         self._saved_env = {
-            k: os.environ.get(k) for k in ("HANDOFF_SECRET", "MEMORY_DB_PATH", "GEMINI_API_KEY")
+            k: os.environ.get(k) for k in ("HANDOFF_SECRET", "MEMORY_DB_PATH", "ANTHROPIC_API_KEY")
         }
         os.environ["HANDOFF_SECRET"] = SECRET
         os.environ["MEMORY_DB_PATH"] = str(Path(self._memory_dir.name) / "memories.db")
-        os.environ["GEMINI_API_KEY"] = "test-key-not-used-offline"
+        os.environ["ANTHROPIC_API_KEY"] = "test-key-not-used-offline"
         self.addCleanup(self._restore_env)
 
     def _restore_env(self):
