@@ -20,7 +20,10 @@
     <p class="lede">{{ course.title }}</p>
 
     {% if enrolled_this_term %}
-      <p><a class="button" href="{% url 'course-tutor' course.id %}">Open the tutor</a></p>
+      <p class="welcome-actions">
+        <a class="button" href="{% url 'course-tutor' course.id %}">Open the tutor</a>
+        <a class="button button-outline" href="{% url 'course-room' course.id %}">Class room</a>
+      </p>
     {% endif %}
 
     <h2 class="section-title">Library</h2>

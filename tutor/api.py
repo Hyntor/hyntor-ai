@@ -3,7 +3,7 @@ import json
 from django.http import HttpRequest, JsonResponse
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from tutor import provider, services
+from tutor import provider, rooms, services
 from tutor.forms import SendMessageForm, StartSessionForm
 from tutor.models import TutorMessage, TutorSession
 
@@ -68,6 +68,41 @@ def session_detail(request: HttpRequest, session_id: int) -> JsonResponse:
     session = services.get_own_session(request.user, session_id)
     messages = session.messages.order_by("ordinal")
     return JsonResponse({**_session_json(session), "messages": [_message_json(m) for m in messages]})
+
+
+def _room_message_json(message) -> dict:
+    """One room message, in the shape the room page draws.
+
+    `sources` names the documents the reply was given rather than ones it claimed to cite - see
+    RoomMessageSource. Titles only: the page links to the library, not to the chunk.
+    """
+    return {
+        "ordinal": message.ordinal,
+        "author": message.author_name,
+        "from_tutor": message.is_from_tutor,
+        "body": message.body,
+        "created_at": message.created_at.isoformat(),
+        "sources": sorted({s.chunk.material.title for s in message.sources.all()}),
+    }
+
+
+@require_GET
+def room_since(request: HttpRequest, course_id: int) -> JsonResponse:
+    """The room's messages after `?after=<ordinal>`, for the page to append (ADR-0014).
+
+    The same enrollment check as the page itself, because an endpoint is as public as its weakest
+    caller: a signed-in student from another course must not be able to read this by URL.
+    """
+    from tutor.views import room_for_request
+
+    if not request.user:
+        return _unauthenticated()
+
+    room = room_for_request(request, course_id)
+    after = request.GET.get("after", "0")
+    messages = rooms.messages_in(room, after=int(after) if after.isdigit() else 0)
+
+    return JsonResponse({"messages": [_room_message_json(m) for m in messages]})
 
 
 @require_POST

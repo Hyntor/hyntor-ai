@@ -1,8 +1,8 @@
 """The guard that fails a test which reaches for the network (FND-4, #9, N9).
 
-A test that quietly calls the real Gemini API spends the team's quota, needs a key in CI, and goes
-red when Google has a bad day. The provider is meant to be faked, and a missed patch is easy to
-write and hard to notice - the test still passes, just slowly.
+A test that quietly calls the real Claude API spends the team's quota, needs a key in CI, and goes
+red when the provider has a bad day. The provider is meant to be faked, and a missed patch is easy
+to write and hard to notice - the test still passes, just slowly.
 
 So outbound connections are blocked during the whole suite. Loopback stays open because the test
 database is a real PostgreSQL server on localhost in CI.

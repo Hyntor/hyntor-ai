@@ -44,3 +44,16 @@ class SendMessageForm(StrictForm):
     """One student message, and nothing else. The tier is not the student's to send (#27)."""
 
     text = forms.CharField(max_length=MAX_MESSAGE_LENGTH)
+
+
+class RoomMessageForm(forms.Form):
+    """One message posted to a class room (ADR-0014).
+
+    Not a StrictForm, unlike everything above: this one is submitted by an HTML form, so the body
+    carries `csrfmiddlewaretoken` as well as the message. StrictForm would refuse it for that, which
+    is right for the JSON endpoints and wrong here.
+
+    There is no tier and no mode to protect in a room, so the message is all there is to validate.
+    """
+
+    text = forms.CharField(max_length=MAX_MESSAGE_LENGTH, strip=True)

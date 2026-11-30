@@ -866,3 +866,96 @@ a:focus-visible {
 .course-option-title {
   color: var(--muted);
 }
+
+/* ---------------------------------------------------------------- class room (ADR-0014)
+
+   One shared chat per course per term. The tutor's messages are tinted so a student can tell at a
+   glance who is a classmate and who is not: the distinction matters here in a way it does not in a
+   1:1 chat, where every other message is the tutor's. */
+
+.room {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #fff;
+
+  /* The transcript scrolls inside the page rather than growing it without limit: a term's
+     conversation would otherwise push the message box permanently out of reach. */
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.room-message {
+  padding: 0.6rem 0.75rem;
+  border-radius: var(--radius);
+  margin-bottom: 0.5rem;
+  background: #fff;
+}
+
+.room-message:last-child {
+  margin-bottom: 0;
+}
+
+.room-message-tutor {
+  background: var(--blue-tint);
+  border: 1px solid var(--blue-edge);
+}
+
+.room-author {
+  margin: 0 0 0.15rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--blue-deep);
+}
+
+.room-time {
+  margin-left: 0.4rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.room-body {
+  margin: 0;
+  white-space: pre-wrap; /* keeps the line breaks someone typed, without allowing markup */
+  overflow-wrap: anywhere; /* a pasted URL must not widen the whole page */
+}
+
+/* Which documents the reply was given. Named rather than linked per-passage: a chunk is not
+   something a student can open, but the library it came from is. */
+.room-sources {
+  margin: 0.4rem 0 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.room-form {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+
+.room-form textarea {
+  flex: 1;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font: inherit;
+  resize: vertical;
+}
+
+.room-form textarea:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+
+@media (width <= 32rem) {
+  .room-form {
+    flex-direction: column;
+  }
+
+  .room-form .button {
+    width: 100%;
+  }
+}

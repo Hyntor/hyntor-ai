@@ -57,8 +57,8 @@ jobs:
       DJANGO_SECRET_KEY: ci-only-not-a-real-secret
       DJANGO_DEBUG: "0"
       DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
-      # No GEMINI_API_KEY is set anywhere in this file, on purpose (N9, T6). The suite runs the no-key
-      # path, so CI can never spend the team's quota or leak a key into a log.
+      # No ANTHROPIC_API_KEY is set anywhere in this file, on purpose (N9, T6). The suite runs the
+      # no-key path, so CI can never spend the team's quota or leak a key into a log.
 
     steps:
       - name: Check out the repository

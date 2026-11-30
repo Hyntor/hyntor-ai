@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+
+{% comment %}
+  The class room (ADR-0014): one shared chat per course per term, with the tutor in it.
+
+  tutor/views.py render_room passes `course`, `room`, `messages` (in order), `last_ordinal`, `term`,
+  `mention` (the string that calls the tutor in), `max_length`, and `error`/`draft` when a send
+  failed.
+
+  The form posts normally and the page works with JavaScript switched off - sending reloads the
+  room, which is the whole conversation. The script at the bottom only *adds* live updates by
+  polling tutor/api.py room_since for messages this page has not drawn yet. Nothing below depends
+  on it having run.
+{% endcomment %}
+
+{% block title %}{{ course.code }} class room - Hyntor{% endblock %}
+
+{% block main_class %}landing{% endblock %}
+
+{% block content %}
+  <div class="welcome">
+    <p class="breadcrumb"><a href="{% url 'home' %}">&larr; Your courses</a></p>
+    <h1>{{ course.code }} class room</h1>
+    <p class="lede">{{ course.title }} &middot; {{ term }}</p>
+
+    <p class="note">
+      Everyone taking {{ course.code }} this term is in here. Write
+      <code>{{ mention }}</code> in a message to bring the tutor in &mdash; it answers the message
+      that called it, and stays out of the rest. It can read every document shared in this course,
+      from every term, and will name the one it used.
+    </p>
+
+    <p class="hint">
+      The tutor explains ideas here. It will not hand over answers to graded work in a shared room:
+      for that, <a href="{% url 'course-tutor' course.id %}">open your own tutor</a>, where hints
+      come before answers.
+    </p>
+
+    {% if error %}
+      <p class="error" role="alert">{{ error }}</p>
+    {% endif %}
+
+    {# data-* attributes are how the polling script finds the room without hard-coding a URL. #}
+    <ol
+      class="room"
+      id="room"
+      data-since-url="{% url 'room-since' course.id %}"
+      data-last-ordinal="{{ last_ordinal }}"
+      data-tutor-name="Hyntor tutor"
+    >
+      {% for message in messages %}
+        <li class="room-message{% if message.is_from_tutor %} room-message-tutor{% endif %}" id="m{{ message.ordinal }}">
+          <p class="room-author">
+            {{ message.author_name }}
+            <time class="room-time" datetime="{{ message.created_at|date:'c' }}">{{ message.created_at|date:"j M, H:i" }}</time>
+          </p>
+          <p class="room-body">{{ message.body|linebreaksbr }}</p>
+          {% if message.sources.all %}
+            <p class="room-sources">
+              Drawing on:
+              {% for source in message.sources.all %}
+                {{ source.chunk.material.title }}{% if not forloop.last %},{% endif %}
+              {% endfor %}
+              &middot; <a href="{% url 'course-library' course.id %}">open the library</a>
+            </p>
+          {% endif %}
+        </li>
+      {% empty %}
+        <li class="empty" id="room-empty">
+          Nobody has said anything yet. Ask your class a question, or write
+          <code>{{ mention }}</code> to start with the tutor.
+        </li>
+      {% endfor %}
+    </ol>
+
+    {# The redirect after a successful send lands here, so the newest message is on screen. #}
+    <span id="end"></span>
+
+    <form class="room-form" method="post" action="{% url 'room-send' course.id %}">
+      {% csrf_token %}
+      <label class="sr-only" for="text">Your message</label>
+      <textarea
+        id="text"
+        name="text"
+        rows="3"
+        maxlength="{{ max_length }}"
+        required
+        placeholder="Talk to your class, or write {{ mention }} to ask the tutor..."
+      >{{ draft }}</textarea>
+      <button class="button" type="submit">Send</button>
+    </form>
+  </div>
+
+  {% comment %}
+    Live updates. Vanilla JavaScript on purpose: ADR-0010 chose server-rendered HTML with no
+    framework, and a chat only needs "ask what is new, append it".
+
+    It polls every few seconds, sends the last ordinal it has drawn, and appends whatever comes
+    back. textContent, never innerHTML: a message is something another student typed, so it is
+    inserted as text and can never be markup.
+  {% endcomment %}
+  <script>
+    (function () {
+      const room = document.getElementById("room");
+      if (!room) return;
+
+      const sinceUrl = room.dataset.sinceUrl;
+      const tutorName = room.dataset.tutorName;
+      let last = Number(room.dataset.lastOrdinal || 0);
+      let failures = 0;
+
+      function draw(message) {
+        const item = document.createElement("li");
+        item.className = "room-message" + (message.from_tutor ? " room-message-tutor" : "");
+        item.id = "m" + message.ordinal;
+
+        const author = document.createElement("p");
+        author.className = "room-author";
+        author.textContent = message.from_tutor ? tutorName : message.author;
+        item.appendChild(author);
+
+        const body = document.createElement("p");
+        body.className = "room-body";
+        body.textContent = message.body;
+        item.appendChild(body);
+
+        if (message.sources && message.sources.length) {
+          const sources = document.createElement("p");
+          sources.className = "room-sources";
+          sources.textContent = "Drawing on: " + message.sources.join(", ");
+          item.appendChild(sources);
+        }
+
+        const empty = document.getElementById("room-empty");
+        if (empty) empty.remove();
+        room.appendChild(item);
+      }
+
+      async function poll() {
+        try {
+          const response = await fetch(sinceUrl + "?after=" + last, {
+            headers: { "X-Requested-With": "fetch" },
+          });
+          if (!response.ok) throw new Error(response.status);
+
+          const data = await response.json();
+          for (const message of data.messages) {
+            draw(message);
+            last = Math.max(last, message.ordinal);
+          }
+          failures = 0;
+        } catch (error) {
+          // A dropped request is not worth telling anyone about; the form still works. Give up
+          // after a few in a row rather than hammering a service that is clearly unwell.
+          failures += 1;
+        }
+        if (failures < 5) setTimeout(poll, 4000);
+      }
+
+      setTimeout(poll, 4000);
+    })();
+  </script>
+{% endblock %}

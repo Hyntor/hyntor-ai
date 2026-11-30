@@ -1,6 +1,9 @@
 # 0009 Scope of this release
 
-**Status:** Proposed · **Issue:** #5
+**Status:** Proposed; amended by [0014](0014-class-rooms.md) · **Issue:** #5
+
+> The class room added in 0014 is not in the Iteration 1 list below. It was added deliberately, so
+> this record is amended rather than quietly contradicted.
 
 ## Decision
 

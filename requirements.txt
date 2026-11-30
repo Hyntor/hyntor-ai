@@ -15,3 +15,13 @@ whitenoise==6.12.0
 # published keys; requests makes the server-to-server token exchange.
 google-auth==2.62.0
 requests==2.34.2
+
+# The tutor's replies (ADR-0003, TUT-1). Needed by the site itself, not just the tutor service:
+# tutor/provider.py answers the session API. Version checked on PyPI 2026-11-28.
+anthropic==2.14.0
+
+# Text extraction (ADR-0006 as amended by ADR-0010, LIB-2). One library per format, all read
+# in-process; library/extraction.py is the only module that imports them.
+pypdf==6.21.2
+python-docx==1.2.0
+python-pptx==1.0.2

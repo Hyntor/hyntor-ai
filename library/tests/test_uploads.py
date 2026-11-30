@@ -79,7 +79,11 @@ class UploadTests(TestCase):
         self.assertEqual(material.title, "Loop notes")
         self.assertEqual(material.file_kind, FileKind.PDF)
         self.assertEqual(material.uploader, self.student.user)
-        self.assertEqual(material.extraction_status, ExtractionStatus.PENDING)
+        # An upload is indexed as it arrives (LIB-2), so nothing is left pending. The `pdf()` helper
+        # above makes bytes that pass the signature check but are not a readable PDF, which is what
+        # these upload tests are about - so this one lands on `failed`. Extraction against real
+        # files is library/tests/test_extraction.py.
+        self.assertEqual(material.extraction_status, ExtractionStatus.FAILED)
         self.assertEqual(material.sha256, hashlib.sha256(pdf()).hexdigest())
         self.assertEqual((self.storage_dir / material.storage_key).read_bytes(), pdf())
 
