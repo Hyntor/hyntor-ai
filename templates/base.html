@@ -48,6 +48,10 @@
           >
             <span class="avatar">{{ current_user.initials }}</span>
           </a>
+          {# Administrators only. The page refuses anyone else too; hiding the link is not the guard. #}
+          {% if current_user.is_admin %}
+            <a class="button button-quiet" href="{% url 'verify-emails' %}">Confirm emails</a>
+          {% endif %}
           <form method="post" action="{% url 'logout' %}">
             {% csrf_token %}
             <button class="button button-quiet" type="submit">Sign out</button>
