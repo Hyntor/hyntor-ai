@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+
+{% comment %}
+  Administrators confirm email addresses by hand (ACC-5, #35). accounts/views.py verify_emails_view.
+
+  Signing in with Google confirms an address automatically. Everyone else waits here until an
+  administrator confirms them, and until then the AI tutor stays closed to them.
+
+  `waiting` is every unconfirmed account, oldest first. `just_confirmed` is the account the last
+  click confirmed, or None.
+{% endcomment %}
+{% block title %}Confirm email addresses - Hyntor{% endblock %}
+
+{% block main_class %}landing{% endblock %}
+
+{% block content %}
+  <div class="welcome">
+    <h1>Confirm email addresses</h1>
+    <p class="lede">
+      These accounts signed up with a password, not Google, so nothing has checked that the address
+      is theirs. Confirming one opens the AI tutor for that person.
+    </p>
+
+    {% if just_confirmed %}
+      <p class="success" role="status">
+        Confirmed {{ just_confirmed.display_name }} &lt;{{ just_confirmed.email }}&gt;. The AI tutor is open to them now.
+      </p>
+    {% endif %}
+
+    <h2 class="section-title">Waiting &middot; {{ waiting|length }}</h2>
+
+    {% if waiting %}
+      <ul class="waiting">
+        {% for account in waiting %}
+          <li class="waiting-account">
+            <span class="waiting-name">{{ account.display_name }}</span>
+            <form method="post" action="{% url 'verify-emails' %}">
+              {% csrf_token %}
+              <input type="hidden" name="user_id" value="{{ account.pk }}" />
+              <button class="button button-quiet" type="submit" aria-label="Confirm {{ account.email }}">Confirm</button>
+            </form>
+            <span class="waiting-meta">
+              {{ account.email }} &middot; {{ account.university.name }} &middot; signed up {{ account.created_at|date:"M j, Y" }}
+            </span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="empty">Nobody is waiting. Every account has a confirmed email address.</p>
+    {% endif %}
+  </div>
+{% endblock %}

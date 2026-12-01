@@ -649,14 +649,17 @@ a:focus-visible {
   outline-offset: 2px;
 }
 
+/* The library's materials and the accounts waiting for a confirmed email share one list style. */
 .materials,
-.roster {
+.roster,
+.waiting {
   margin: 0 0 1rem;
   padding: 0;
   list-style: none;
 }
 
-.material {
+.material,
+.waiting-account {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -665,16 +668,23 @@ a:focus-visible {
   border-bottom: 1px solid var(--line);
 }
 
-.material-title {
+.material-title,
+.waiting-name {
   font-weight: 600;
   color: var(--blue-deep);
 }
 
 /* Own line under the title, so long titles never push it off a narrow screen. */
-.material-meta {
+.material-meta,
+.waiting-meta {
   flex-basis: 100%;
   font-size: 0.9rem;
   color: var(--muted);
+}
+
+/* The Confirm button sits at the right-hand end of the name's line. */
+.waiting-account form {
+  margin-left: auto;
 }
 
 .badge {

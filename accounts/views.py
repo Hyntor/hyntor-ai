@@ -1,7 +1,10 @@
 """Sign up, sign in and sign out. ACC-2 (#15) adds route guards and renewal; ACC-4 (#17) adds throttling."""
 
+import logging
+
 from django.conf import settings
 from django.core import signing
+from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
@@ -21,6 +24,8 @@ from accounts.passwords import (
     verify_password,
 )
 from accounts.sessions import clear_session_cookie, end_session, set_session_cookie, start_session
+
+log = logging.getLogger(__name__)
 
 # One message for an unknown email and for a wrong password alike, so neither reveals which (T1).
 SIGN_IN_FAILED = "Email or password is incorrect."
@@ -287,3 +292,57 @@ def profile_view(request: HttpRequest) -> HttpResponse:
             "term": term_label(current_term()),
         },
     )
+
+
+# --------------------------------------------------------------------------- confirming by hand
+
+
+@require_http_methods(["GET", "POST"])
+def verify_emails_view(request: HttpRequest) -> HttpResponse:
+    """Administrators confirm email addresses by hand (ACC-5, #35).
+
+    Signing in with Google is the only automatic way an address gets confirmed, so a student who
+    signed up with a password and has no Google account at their university has no route to the AI
+    tutor. This page is that route: an administrator who is satisfied the person is real confirms
+    the address, and the tutor opens for them.
+
+    GET lists every account still waiting, oldest first, since they have waited longest. POST
+    confirms one and comes back here, so a refresh does not post again.
+    """
+    if not request.user:
+        return redirect("login")
+    # Confirming an address is what opens the AI tutor, which spends the team's quota (T6, N9), so
+    # only an administrator may do it. A learner is refused even when confirming themselves.
+    if not request.user.is_admin:
+        raise PermissionDenied
+
+    if request.method == "POST":
+        user_id = request.POST.get("user_id", "")
+        # A non-numeric id reaching the database layer raises ValueError, a 500 rather than a no-op.
+        if not user_id.isdigit():
+            return redirect("verify-emails")
+
+        # Only an unconfirmed account is touched, so a second click - or a second administrator
+        # acting at the same moment - keeps the first timestamp instead of overwriting it.
+        confirmed = User.objects.filter(pk=user_id, email_verified_at__isnull=True).update(
+            email_verified_at=timezone.now()
+        )
+        if confirmed:
+            # Ids, not addresses: enough to trace who confirmed whom without copying email into logs.
+            log.info("Administrator %s confirmed the email address of user %s", request.user.pk, user_id)
+        return redirect(f"{reverse('verify-emails')}?verified={user_id}")
+
+    # ?verified=<id> is where a confirmation lands. Looked up rather than trusted, so the message
+    # only ever names an account that really is confirmed now.
+    verified = request.GET.get("verified", "")
+    just_confirmed = None
+    if verified.isdigit():
+        just_confirmed = User.objects.filter(pk=verified, email_verified_at__isnull=False).first()
+
+    waiting = (
+        User.objects.filter(email_verified_at__isnull=True)
+        .select_related("university")
+        .order_by("created_at", "pk")
+    )
+    context = {"waiting": waiting, "just_confirmed": just_confirmed}
+    return render(request, "accounts/verify_emails.html", context)
