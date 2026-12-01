@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+
+{% comment %}
+  One material (LIB-4, #37). courses/views.py material_detail passes `course`, `material` and
+  `chunks` (its passages, in order).
+
+  Each passage has id="chunk-<ordinal>", so a tutor citation can link to .../materials/<id>/#chunk-3
+  and land on that passage. The download goes through material_download, which checks enrollment.
+{% endcomment %}
+
+{% block title %}{{ material.title }} - {{ course.code }} - Hyntor{% endblock %}
+
+{% block main_class %}landing{% endblock %}
+
+{% block content %}
+  <div class="welcome">
+    <p class="breadcrumb"><a href="{% url 'course-library' course.id %}">&larr; {{ course.code }} library</a></p>
+    <h1>{{ material.title }}</h1>
+    <p class="material-meta">
+      <span class="badge badge-{{ material.extraction_status }}">{{ material.get_extraction_status_display }}</span>
+      {{ material.get_file_kind_display }} &middot; {{ material.byte_size|filesizeformat }}
+      &middot; shared by {{ material.uploader.display_name }}
+      &middot; <time datetime="{{ material.uploaded_at|date:'c' }}">{{ material.uploaded_at|date:"j M Y" }}</time>
+    </p>
+    <p class="welcome-actions">
+      <a class="button" href="{% url 'material-download' course.id material.id %}">Download</a>
+    </p>
+
+    {% if material.extraction_status == "failed" %}
+      <p class="error">
+        The tutor cannot read this file.
+        {{ material.extraction_error|default:"Its text could not be read." }}
+        If you have a version with selectable text, <a href="{% url 'course-library' course.id %}#upload">please share it</a>
+        so the tutor can use it.
+      </p>
+    {% elif chunks %}
+      <h2 class="section-title">Text</h2>
+      <p class="note">What the tutor reads from this file, in {{ chunks|length }} passage{{ chunks|length|pluralize }}.</p>
+      <ol class="passages">
+        {% for chunk in chunks %}
+          <li class="passage" id="chunk-{{ chunk.ordinal }}">{{ chunk.text|linebreaks }}</li>
+        {% endfor %}
+      </ol>
+    {% else %}
+      <p class="note">Its text has not been read yet, so the tutor cannot use it yet.</p>
+    {% endif %}
+  </div>
+{% endblock %}
