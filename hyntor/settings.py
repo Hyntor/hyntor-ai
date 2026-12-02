@@ -128,23 +128,12 @@ SESSION_TTL_DAYS = 7
 # #9, N9). See tests/network.py.
 TEST_RUNNER = "tests.runner.HyntorTestRunner"
 
-# The Streamlit tutor service (ADR-0011). Empty means "no tutor configured", and /tutor/ says so
-# instead of redirecting nowhere (G6). On Render, TUTOR_CHAT_HOST is filled in from the other
-# service, so neither address has to be copied by hand.
-TUTOR_CHAT_HOST = os.environ.get("TUTOR_CHAT_HOST", "")
-TUTOR_CHAT_URL = os.environ.get("TUTOR_CHAT_URL") or (f"https://{TUTOR_CHAT_HOST}" if TUTOR_CHAT_HOST else "")
-
 # Sign in with Google (ADR-0012). Empty means the button is hidden and the rest of sign-in works
 # normally. Create the credentials in Google Cloud Console and register the callback address:
 #   http://localhost:8000/auth/google/callback/   (development)
 #   https://<your-render-host>/auth/google/callback/   (production)
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
 GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "")
-
-# Shared with the tutor service; it signs the hand-off token that identifies the signed-in user.
-# Falling back to SECRET_KEY keeps local development working with no extra setup. In production the
-# two services are given the same generated value.
-HANDOFF_SECRET = os.environ.get("HANDOFF_SECRET") or SECRET_KEY
 
 if not DEBUG:
     SESSION_COOKIE_SECURE = True

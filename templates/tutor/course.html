@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+
+{% comment %}
+  A student's own tutor conversations for one course (TUT-2), and the form that starts another.
+
+  tutor/views.py course_tutor passes `course`, `sessions` (newest activity first), `term`,
+  `configured` (whether an API key is set) and `modes` (TutorMode.choices).
+
+  The two modes are offered as radio buttons rather than a dropdown because the difference between
+  them is the thing a student most needs to understand before starting, and a dropdown hides one
+  option behind a click.
+{% endcomment %}
+
+{% block title %}{{ course.code }} tutor - Hyntor{% endblock %}
+
+{% block main_class %}landing{% endblock %}
+
+{% block content %}
+  <div class="welcome">
+    <p class="breadcrumb"><a href="{% url 'home' %}">&larr; Your courses</a></p>
+    <h1>{{ course.code }} tutor</h1>
+    <p class="lede">{{ course.title }} &middot; {{ term }}</p>
+
+    {% if not configured %}
+      <p class="error" role="alert">
+        The AI is not connected on this site yet, so the tutor cannot answer. An administrator needs
+        to add a key. Everything else here works.
+      </p>
+    {% endif %}
+
+    <aside class="room-guide">
+      <h2>How your tutor works</h2>
+      <p>
+        This is your own conversation &mdash; nobody else in the course can see it. The tutor answers
+        from the documents your course has shared, from every term, and names the one it used.
+      </p>
+      <p>
+        In <strong>assignment mode</strong> help arrives in stages: it restates the question, then
+        names the method, then gives you the first step. It never hands over a full worked solution.
+        For talking something through, use <strong>concept mode</strong>, where it explains freely.
+      </p>
+    </aside>
+
+    <section class="chat" aria-label="Start a conversation">
+      <header class="chat-head">
+        <span class="chat-head-title">Start a conversation</span>
+      </header>
+
+      <form class="tutor-start" method="post" action="{% url 'tutor-start' course.id %}">
+        {% csrf_token %}
+        <fieldset class="tutor-modes">
+          <legend class="sr-only">Which rules should the tutor answer under?</legend>
+          <label class="tutor-mode">
+            <input type="radio" name="mode" value="concept" checked />
+            <span class="tutor-mode-name">Concept</span>
+            <span class="tutor-mode-note">Understand an idea. The tutor explains freely.</span>
+          </label>
+          <label class="tutor-mode">
+            <input type="radio" name="mode" value="assignment" />
+            <span class="tutor-mode-name">Assignment</span>
+            <span class="tutor-mode-note">Graded work. Help arrives in stages, never the answer.</span>
+          </label>
+        </fieldset>
+        <button class="button" type="submit">Start</button>
+      </form>
+    </section>
+
+    <h2 class="section-title">Your conversations</h2>
+
+    {% if sessions %}
+      <ul class="conversations">
+        {% for session in sessions %}
+          <li class="conversation-row">
+            <a class="conversation-link" href="{% url 'tutor-conversation' course.id session.id %}">
+              <span class="conversation-mode badge">{{ session.get_mode_display }}</span>
+              <span class="conversation-count">
+                {{ session.messages.count }} message{{ session.messages.count|pluralize }}
+              </span>
+              <time class="conversation-time" datetime="{{ session.last_activity_at|date:'c' }}">
+                {{ session.last_activity_at|date:"j M, H:i" }}
+              </time>
+            </a>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="empty">
+        You have not asked this tutor anything yet. Pick a mode above and start.
+      </p>
+    {% endif %}
+  </div>
+{% endblock %}

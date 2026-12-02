@@ -15,10 +15,15 @@ than rewritten.
 
 **Render**, defined by [`render.yaml`](../../render.yaml) as a Blueprint, with three parts:
 
+> **The second service is gone.** [0015](0015-one-service.md) moved the tutor into Django and
+> deleted `hyntor-tutor`, the hand-off token and the shared secret. The deployment below describes
+> two web services; there is now one. The rest of this record - Render, the Blueprint, deploying
+> only after CI passes - still holds.
+
 | Service | What it is |
 | --- | --- |
 | `hyntor-web` | Django, served by gunicorn with whitenoise for static files. The public entry point. |
-| `hyntor-tutor` | The Streamlit tutor. Reachable only with a signed hand-off token. |
+| `hyntor-tutor` | The Streamlit tutor. Reachable only with a signed hand-off token. *(removed by 0015)* |
 | `hyntor-db` | PostgreSQL, used by Django. |
 
 The Blueprint is in the repository, so the deployment is reviewed in pull requests instead of configured by

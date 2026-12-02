@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+
+{% comment %}
+  One conversation with the tutor (TUT-2), with the hint tier shown on each reply (TUT-7, #40).
+
+  tutor/views.py render_conversation passes `course`, `session`, `messages` (in order, each with a
+  `tier_label` attached), `assignment_mode`, `max_tier`, `max_length`, `configured`, and
+  `error`/`draft` when a send failed.
+
+  The card is the same shape as the class room: heading, transcript, composer, one border round all
+  three. A student moving between the two should not have to learn a second layout.
+{% endcomment %}
+
+{% block title %}{{ course.code }} tutor - Hyntor{% endblock %}
+
+{% block main_class %}landing{% endblock %}
+
+{% block content %}
+  <div class="welcome">
+    <p class="breadcrumb">
+      <a href="{% url 'course-tutor' course.id %}">&larr; Your {{ course.code }} conversations</a>
+    </p>
+    <h1>{{ course.code }} tutor</h1>
+    <p class="lede">{{ course.title }} &middot; {{ session.get_mode_display }} mode</p>
+
+    {% if assignment_mode %}
+      <aside class="room-guide">
+        <h2>Assignment mode</h2>
+        <p>
+          Help arrives in stages, and the stage rises each time you come back: the goal restated,
+          then the method named, then the first step. The tutor will not give you a full worked
+          solution here &mdash; that is the point of it.
+        </p>
+      </aside>
+    {% endif %}
+
+    {% if not configured %}
+      <p class="error" role="alert">
+        The AI is not connected on this site yet, so the tutor cannot answer.
+      </p>
+    {% endif %}
+
+    {% if error %}
+      <p class="error" role="alert">{{ error }}</p>
+    {% endif %}
+
+    <section class="chat" aria-label="Your conversation with the tutor">
+      <header class="chat-head">
+        <span class="chat-head-title">Your conversation</span>
+        <span class="chat-head-meta">
+          {{ messages|length }} message{{ messages|length|pluralize }}
+        </span>
+      </header>
+
+      <ol class="room" id="transcript">
+        {% for message in messages %}
+          <li class="room-message{% if message.author_role == 'assistant' %} room-message-tutor{% endif %}">
+            <p class="room-author">
+              {% if message.author_role == 'assistant' %}Hyntor tutor{% else %}You{% endif %}
+              <time class="room-time" datetime="{{ message.created_at|date:'c' }}">{{ message.created_at|date:"j M, H:i" }}</time>
+
+              {# The tier this reply was served at. Set on assistant messages in assignment mode. #}
+              {% if message.hint_tier %}
+                <span class="badge tier-badge">
+                  Tier {{ message.hint_tier }} of {{ max_tier }} &middot; {{ message.tier_label }}
+                </span>
+              {% endif %}
+            </p>
+
+            <p class="room-body">{{ message.body|linebreaksbr }}</p>
+
+            {% if message.citations.all %}
+              <p class="room-sources">
+                Drawing on:
+                {% for citation in message.citations.all %}
+                  {{ citation.chunk.material.title }}{% if not forloop.last %},{% endif %}
+                {% endfor %}
+                &middot; <a href="{% url 'course-library' course.id %}">open the library</a>
+              </p>
+            {% elif message.beyond_materials %}
+              <p class="room-sources">
+                Beyond the documents shared in this course &mdash; answered from general knowledge.
+              </p>
+            {% endif %}
+          </li>
+        {% empty %}
+          <li class="empty">
+            Ask your first question below. The tutor answers from this course's shared documents.
+          </li>
+        {% endfor %}
+      </ol>
+
+      <form class="room-form" method="post" action="{% url 'tutor-message-send' course.id session.id %}">
+        {% csrf_token %}
+        <label class="sr-only" for="text">Your question</label>
+        <textarea
+          id="text"
+          name="text"
+          rows="2"
+          maxlength="{{ max_length }}"
+          required
+          placeholder="Ask about your course..."
+        >{{ draft }}</textarea>
+        <button class="button" type="submit">Ask</button>
+      </form>
+    </section>
+
+    {# The redirect after a successful send lands here, so the newest reply is on screen. #}
+    <span id="end"></span>
+  </div>
+{% endblock %}

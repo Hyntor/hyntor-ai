@@ -59,19 +59,32 @@
       <h2 class="section-title">Join a course</h2>
 
       {% if courses_to_join %}
-        <form method="post" action="{% url 'course-join' %}" class="join-form">
+        {% comment %}
+          A checkbox per course, not a dropdown. courses/views.py join_course reads
+          request.POST.getlist("course_id"), so it has always accepted a whole timetable at once -
+          a single <select> was the one thing stopping anyone sending more than one.
+
+          Checkboxes rather than <select multiple> because a multi-select needs ctrl- or cmd-click
+          to pick a second item, which almost nobody discovers and which no touch screen offers.
+          The levels are headings inside one scrolling box (app.css .course-picker), so a hundred
+          courses stay scannable without any JavaScript.
+        {% endcomment %}
+        <form method="post" action="{% url 'course-join' %}">
           {% csrf_token %}
-          <label class="sr-only" for="course_id">Course</label>
-          <select id="course_id" name="course_id" required>
-            <option value="" disabled selected>Choose a course...</option>
+          <p class="note">Tick every course you are taking this term - you can join several at once.</p>
+          <fieldset class="course-picker">
+            <legend class="sr-only">Courses you can join</legend>
             {% for level, courses in courses_to_join %}
-              <optgroup label="{{ level }}">
-                {% for course in courses %}
-                  <option value="{{ course.id }}">{{ course.code }} &mdash; {{ course.title }}</option>
-                {% endfor %}
-              </optgroup>
+              <p class="course-picker-level">{{ level }}</p>
+              {% for course in courses %}
+                <label class="course-option">
+                  <input type="checkbox" name="course_id" value="{{ course.id }}" />
+                  <span class="course-option-code">{{ course.code }}</span>
+                  <span class="course-option-title">{{ course.title }}</span>
+                </label>
+              {% endfor %}
             {% endfor %}
-          </select>
+          </fieldset>
           <button class="button" type="submit">Join</button>
         </form>
       {% else %}

@@ -67,6 +67,10 @@
 
     <main class="{% block main_class %}page{% endblock %}">{% block content %}{% endblock %}</main>
 
-    <footer class="site-footer">Hyntor &middot; a course library and AI tutor</footer>
+    {% comment %}
+      {% templatetag openblock %} now "Y" {% templatetag closeblock %} is the current year, so the
+      notice does not quietly go stale every January.
+    {% endcomment %}
+    <footer class="site-footer">&copy; {% now "Y" %} Hyntor</footer>
   </body>
 </html>

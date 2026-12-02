@@ -74,7 +74,10 @@ class FakeAiProvider:
 
         def reply_for(session, history, tier=None):
             prompt = history[-1]["content"] if history else ""
-            return self.generate(prompt, session=session, history=history, tier=tier)
+            reply = self.generate(prompt, session=session, history=history, tier=tier)
+            # The real provider hands back the passages it was given as well as the reply. A fake
+            # cites nothing, which is what a reply with no matching material looks like.
+            return reply, []
 
         return reply_for
 

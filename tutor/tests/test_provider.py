@@ -39,10 +39,16 @@ class ConfiguredTestCase(TestCase):
             os.environ["ANTHROPIC_API_KEY"] = self._saved
 
     def reply(self, session, history=None, tier=None, *, generate=None):
-        """The provider's reply, with `claude.generate` standing in for the model."""
+        """The provider's reply text, with `claude.generate` standing in for the model.
+
+        reply_for hands back `(text, chunks)` so services.send_message can record what the reply
+        was given (TUT-5). The passages are exercised in tutor/tests/test_tutor_pages.py, where
+        there is a library to retrieve from; here only the text matters.
+        """
         self.generate = generate or mock.Mock(return_value="Have a look at the loop bounds.")
         with mock.patch.object(claude, "generate", self.generate):
-            return provider.reply_for(session, history or HISTORY, tier)
+            text, _chunks = provider.reply_for(session, history or HISTORY, tier)
+        return text
 
     @property
     def system_prompt(self) -> str:
@@ -63,7 +69,10 @@ class NoKeyTests(SimpleTestCase):
         self.addCleanup(lambda: self._saved and os.environ.update(ANTHROPIC_API_KEY=self._saved))
 
     def test_the_setup_notice_is_returned(self):
-        self.assertEqual(provider.reply_for(None, HISTORY, None), provider.NOT_CONFIGURED)
+        text, chunks = provider.reply_for(None, HISTORY, None)
+
+        self.assertEqual(text, provider.NOT_CONFIGURED)
+        self.assertEqual(chunks, [])
 
     def test_the_model_is_never_called(self):
         with mock.patch.object(claude, "generate") as generate:

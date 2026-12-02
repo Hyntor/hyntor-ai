@@ -13,7 +13,10 @@
   --dot: #c7d4f7; /* the background dot grid: visible as texture, too faint to read as content */
 
   --ink: #1a1f36; /* body text */
-  --muted: #5b6577; /* secondary text */
+  /* Secondary text: subtitles, captions, meta lines. Darkened from #5b6577, which washed out
+     against the dot grid behind every page. This reads as secondary and still clears WCAG AA
+     comfortably on both white and the tinted panels. */
+  --muted: #474f61;
   --line: #dde1e9; /* borders on white */
   --error: #b3261e;
 
@@ -879,38 +882,104 @@ a:focus-visible {
 
 /* ---------------------------------------------------------------- class room (ADR-0014)
 
-   One shared chat per course per term. The tutor's messages are tinted so a student can tell at a
-   glance who is a classmate and who is not: the distinction matters here in a way it does not in a
-   1:1 chat, where every other message is the tutor's. */
+   One shared chat per course per term. The page is three things, and they are kept visually
+   apart because a student arriving mid-term needs to know at a glance which is which:
 
-.room {
-  list-style: none;
-  margin: 0 0 1rem;
-  padding: 0.75rem;
+     .room-guide  the house rules, in a tinted panel of their own
+     .chat        one card holding the heading, the transcript and the box you type into
+     .room-*      the messages, with the tutor's tinted so it is never mistaken for a classmate
+
+   Before this the guide and the messages ran together in one column, and the composer sat outside
+   the list, so the page read as prose with a form at the bottom rather than as a conversation. */
+
+.room-guide {
+  margin: 0 0 1.25rem;
+  padding: 0.9rem 1.1rem;
+  border: 1px solid var(--blue-edge);
+
+  /* A heavier left edge marks the panel as an aside without boxing it in more heavily than the
+     conversation it sits above - the chat is the thing to look at. */
+  border-left: 3px solid var(--blue);
+  border-radius: var(--radius);
+  background: var(--blue-tint);
+}
+
+.room-guide h2 {
+  margin: 0 0 0.45rem;
+  font-size: 0.95rem;
+  color: var(--blue-deep);
+}
+
+.room-guide p {
+  margin: 0 0 0.5rem;
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+
+.room-guide p:last-child {
+  margin-bottom: 0;
+}
+
+/* The chat card. overflow: hidden so the transcript and the composer clip to its rounded corners
+   instead of squaring them off. */
+.chat {
+  display: flex;
+  flex-direction: column;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: #fff;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
 
-  /* The transcript scrolls inside the page rather than growing it without limit: a term's
-     conversation would otherwise push the message box permanently out of reach. */
-  max-height: 60vh;
+.chat-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.7rem 1rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--blue-tint);
+}
+
+.chat-head-title {
+  font-weight: 600;
+  color: var(--blue-deep);
+}
+
+.chat-head-meta {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.room {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0.9rem;
+
+  /* The transcript scrolls inside the card rather than growing it without limit: a term's
+     conversation would otherwise push the message box permanently off the screen. min-height
+     keeps an empty room from collapsing to a sliver. */
+  min-height: 12rem;
+  max-height: 55vh;
   overflow-y: auto;
 }
 
 .room-message {
-  padding: 0.6rem 0.75rem;
-  border-radius: var(--radius);
-  margin-bottom: 0.5rem;
+  align-self: flex-start;
+  max-width: 44rem;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
   background: #fff;
 }
 
-.room-message:last-child {
-  margin-bottom: 0;
-}
-
 .room-message-tutor {
+  border-color: var(--blue-edge);
   background: var(--blue-tint);
-  border: 1px solid var(--blue-edge);
 }
 
 .room-author {
@@ -940,10 +1009,22 @@ a:focus-visible {
   color: var(--muted);
 }
 
+/* An empty room: centred in the transcript rather than tucked in its top-left corner, so the card
+   does not look broken before anyone has spoken. */
+.room .empty {
+  margin: auto;
+  max-width: 28rem;
+  text-align: center;
+}
+
+/* Inside the card, under the transcript, so sending reads as part of the conversation. */
 .room-form {
   display: flex;
-  gap: 0.5rem;
-  align-items: flex-start;
+  gap: 0.6rem;
+  align-items: flex-end;
+  padding: 0.75rem;
+  border-top: 1px solid var(--line);
+  background: #fff;
 }
 
 .room-form textarea {
@@ -963,9 +1044,135 @@ a:focus-visible {
 @media (width <= 32rem) {
   .room-form {
     flex-direction: column;
+
+    /* Stacked, the cross axis is horizontal, so the flex-end used to sit the button next to the
+       box on a wide screen would squeeze the box against the right edge instead. */
+    align-items: stretch;
   }
 
   .room-form .button {
+    width: 100%;
+  }
+}
+
+/* The join picker is a fieldset, for the legend that names the group to a screen reader. A
+   fieldset defaults to min-inline-size: min-content, which would let a long course title stretch
+   the box past its column, so it is reset here. */
+.course-picker {
+  min-inline-size: 0;
+}
+
+/* ---------------------------------------------------------------- the 1:1 tutor (ADR-0015)
+
+   The conversation reuses the class room's card (.chat, .room, .room-message): a student moving
+   between their own tutor and the class room should not have to learn a second layout. What is
+   only here is the mode chooser that starts a conversation, the list of past ones, and the tier
+   badge on a reply. */
+
+.tutor-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 1rem;
+  padding: 0.9rem 1rem;
+}
+
+.tutor-modes {
+  flex: 1 1 22rem;
+  min-inline-size: 0;
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* Checkbox, name, note: the note sits under the name rather than beside it, so the difference
+   between the two modes is readable at a glance instead of being a tooltip nobody opens. */
+.tutor-mode {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.15rem 0.6rem;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.tutor-mode:hover {
+  background: var(--blue-tint);
+}
+
+.tutor-mode input {
+  grid-row: span 2;
+  margin: 0.25rem 0 0;
+  accent-color: var(--blue);
+}
+
+.tutor-mode-name {
+  font-weight: 600;
+  color: var(--blue-deep);
+}
+
+.tutor-mode-note {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.conversations {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.conversation-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.75rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #fff;
+  text-decoration: none;
+  color: var(--ink);
+}
+
+.conversation-link:hover {
+  border-color: var(--blue-edge);
+  background: var(--blue-tint);
+}
+
+.conversation-count {
+  flex: 1;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.conversation-time {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* The tier a reply was served at (TUT-7, #40). Tinted rather than loud: it is a label on the
+   answer, not a warning about it. */
+.tier-badge {
+  margin-left: 0.4rem;
+  background: var(--blue-tint);
+  color: var(--blue-deep);
+  border: 1px solid var(--blue-edge);
+  font-weight: 600;
+}
+
+@media (width <= 32rem) {
+  .tutor-start {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .tutor-start .button {
     width: 100%;
   }
 }

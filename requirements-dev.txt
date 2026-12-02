@@ -5,5 +5,6 @@
 ruff==0.17.2
 coverage==7.17.0
 
-# The tutor service's own dependencies. CI installs them so the Streamlit gate test can run.
+# tutor_chat/ is no longer a service (ADR-0015), but the package is still imported: claude.py by
+# the site, and memory.py by the tests. CI installs these so those imports resolve.
 -r tutor_chat/requirements.txt

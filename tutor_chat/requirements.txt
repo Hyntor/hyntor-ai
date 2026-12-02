@@ -1,4 +1,9 @@
-# Dependencies of the tutor service only. It runs as its own process and does not import Django.
+# What tutor_chat/ needs beyond the site's own requirements.
+#
+# This was the second service's requirements file until ADR-0015 folded the tutor into the Django
+# site. What is left is the module the site imports (claude.py) and the files parked for TUT-3 and
+# TUT-7 (AI_Chatbot.py, memory.py), which are still Streamlit and still Gemini.
+#
 # Versions checked on PyPI on 2026-10-24; anthropic on 2026-11-28.
 streamlit==1.66.1
 anthropic==2.14.0

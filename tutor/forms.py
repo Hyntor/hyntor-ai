@@ -46,6 +46,26 @@ class SendMessageForm(StrictForm):
     text = forms.CharField(max_length=MAX_MESSAGE_LENGTH)
 
 
+class StartConversationForm(forms.Form):
+    """Which rules a new conversation runs under. Fixed when it is created and never changed.
+
+    An HTML form, so not a StrictForm: the browser also posts csrfmiddlewaretoken, which StrictForm
+    would refuse. The mode is a choice field, so a posted value outside TutorMode is still rejected.
+    """
+
+    mode = forms.ChoiceField(choices=TutorMode.choices)
+
+
+class TutorMessageForm(forms.Form):
+    """One question for the tutor, from the page rather than from the JSON API.
+
+    The tier is not here, and could not be: it is counted from the stored messages in
+    tutor/tiers.py. There is nothing for a student to send that could change it.
+    """
+
+    text = forms.CharField(max_length=MAX_MESSAGE_LENGTH, strip=True)
+
+
 class RoomMessageForm(forms.Form):
     """One message posted to a class room (ADR-0014).
 

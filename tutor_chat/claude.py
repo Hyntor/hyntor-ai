@@ -1,11 +1,12 @@
-"""Calling Claude: one client and one set of settings, shared by both services that need it.
+"""Calling Claude: one client and one set of settings for everything that asks it a question.
 
-The Streamlit tutor (tutor_chat/tutor.py) and the Django provider (tutor/provider.py) both answer
-a student, and both want the same model, the same budget and the same client. Keeping that in one
-module means the two cannot drift apart - a model change is one edit, not two.
+The 1:1 tutor (tutor/provider.py) and the class room (tutor/rooms.py) both answer a student, and
+both want the same model, the same budget and the same client. Keeping that here means the two
+cannot drift apart - a model change is one edit, not several.
 
-It lives apart from tutor.py because that module runs Streamlit as it is imported, so anything
-kept there could not be imported by Django, or tested, without starting an app.
+It began as the seam between the Django site and the Streamlit tutor service, which is why it sits
+under tutor_chat/ rather than in the tutor app. ADR-0015 removed that service; the module stayed
+where it was so the move did not churn every import in the same change.
 
 There is deliberately no retry helper here. The SDK retries a 429 or a 5xx itself, with backoff,
 and raises a 4xx straight away - a bad key or an unknown model fails the same way however many
@@ -17,7 +18,7 @@ import os
 
 # The model answering students. The current Opus: the strongest general model, which is what a
 # tutor that has to be correct about course material wants.
-DEFAULT_MODEL = "claude-opus-5-5"
+DEFAULT_MODEL = "claude-haiku-5-5"
 
 # How hard the model works, traded against cost and how long the student waits. "medium" is the
 # balance point for short tutoring replies; "low" is faster and cheaper, "high" more thorough.
