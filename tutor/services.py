@@ -8,12 +8,13 @@ from django.shortcuts import get_object_or_404
 from accounts.models import User
 from courses.models import Enrollment
 from courses.terms import current_term
-from tutor.models import MessageAuthorRole, TutorMessage, TutorSession
+from tutor.models import MessageAuthorRole, MessageCitation, TutorMessage, TutorSession
 from tutor.tiers import replies_in, tier_for
 
 # The tier is passed in, not worked out by the provider: tutor/tiers.py is the only thing that
-# decides it (TUT-3, #27).
-ReplyFor = Callable[[TutorSession, list[dict], int | None], str]
+# decides it (TUT-3, #27). The provider hands back the passages it was given as well as the reply,
+# so this module can record them against the message (TUT-5, #29).
+ReplyFor = Callable[[TutorSession, list[dict], int | None], tuple[str, list]]
 
 
 def start_session(user: User, course_id: int, mode: str) -> TutorSession:
@@ -53,12 +54,23 @@ def send_message(user: User, session_id: int, text: str, reply_for: ReplyFor) ->
         student_message = TutorMessage.objects.create(
             tutor_session=session, ordinal=last + 1, author_role=MessageAuthorRole.STUDENT, body=text
         )
+
+        reply, chunks = reply_for(session, history, tier)
+
         assistant_message = TutorMessage.objects.create(
             tutor_session=session,
             ordinal=last + 2,
             author_role=MessageAuthorRole.ASSISTANT,
-            body=reply_for(session, history, tier),
+            body=reply,
             hint_tier=tier,
+            # Nothing in the library matched, so the answer came from general knowledge and says so
+            # (ADR-0004). The flag is what lets a page mark it without re-reading the reply.
+            beyond_materials=not chunks,
+        )
+
+        # What the reply was given, on the record beside it (TUT-5, #29).
+        MessageCitation.objects.bulk_create(
+            [MessageCitation(message=assistant_message, chunk=chunk) for chunk in chunks]
         )
 
         # auto_now only fires inside save(), and only for fields named in update_fields

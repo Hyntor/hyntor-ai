@@ -38,7 +38,7 @@ TUTOR_MENTION = "@tutor"
 
 # How many of the room's most recent messages the tutor is shown. A class room runs for a whole
 # term; sending all of it would cost more every week and bury the question being asked.
-CONTEXT_MESSAGES = 30
+CONTEXT_MESSAGES = 50
 
 SYSTEM_PROMPT = (
     "You are Hyntor, a university study tutor taking part in a group chat with the students of one "

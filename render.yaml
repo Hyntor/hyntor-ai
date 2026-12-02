@@ -4,8 +4,7 @@
 # Blueprint, so neither service is configured by clicking around a dashboard, and the configuration
 # is reviewed in pull requests like any other code.
 #
-#   hyntor-web    Django site: sign-in, courses, library. Public entry point.
-#   hyntor-tutor  Streamlit tutor. Reachable only with a signed hand-off token from hyntor-web.
+#   hyntor-web    Django site: sign-in, courses, library and the tutor. The only entry point.
 #   hyntor-db     PostgreSQL, used by hyntor-web.
 #
 # Two values are NOT in this file and must be set by hand in the Render dashboard, because secrets
@@ -13,7 +12,7 @@
 #   SEED_PASSWORD         on hyntor-web    password for the demo accounts on the public site
 #   GOOGLE_CLIENT_ID      on hyntor-web    sign in with Google (optional; hides the button if unset)
 #   GOOGLE_CLIENT_SECRET  on hyntor-web
-#   ANTHROPIC_API_KEY     on both services the tutor's replies (ADR-0003)
+#   ANTHROPIC_API_KEY     on hyntor-web    the tutor's replies (ADR-0003)
 #
 # Continuous deployment (#13): both services deploy from main, and only after GitHub reports that
 # the ci workflow passed on that commit (autoDeployTrigger: checksPass). A red build never ships.
@@ -57,16 +56,6 @@ services:
         generateValue: true
       - key: DJANGO_DEBUG
         value: "0"
-      # The shared secret for the hand-off token. Generated here and read by the tutor service
-      # below, so the two always agree and the value never appears in the repository.
-      - key: HANDOFF_SECRET
-        generateValue: true
-      # The tutor's PUBLIC address, because the browser is what follows this redirect.
-      # Do NOT use `fromService ... property: host` here: that yields Render's internal hostname,
-      # which only resolves inside Render's private network. A browser sent there gets "page not
-      # found". Update this if the tutor service is ever renamed.
-      - key: TUTOR_CHAT_URL
-        value: https://hyntor-tutor.onrender.com
       # Password for the demo accounts the build seeds (there is no signup page yet). Not the README's
       # demo password: this site is public and one of the accounts is an admin. The build stops if it
       # is unset. Seeding is idempotent and only sets passwords on accounts it creates, so changing
@@ -83,42 +72,5 @@ services:
       # Set this in the Render dashboard. The Django service calls the model itself now, through
       # tutor/provider.py, so the session API needs the key as much as the tutor page does. Until
       # it is set, the tutor says it is not configured rather than crashing.
-      - key: ANTHROPIC_API_KEY
-        sync: false
-
-  # ---------------------------------------------------------------- Streamlit tutor
-  - type: web
-    name: hyntor-tutor
-    runtime: python
-    plan: free
-    region: oregon
-    # Deploy each commit on main once its CI checks pass; a failing commit is never deployed.
-    branch: main
-    autoDeployTrigger: checksPass
-    buildCommand: pip install -r tutor_chat/requirements.txt
-    # --server.address 0.0.0.0 makes it reachable from outside the container; $PORT is assigned by
-    # Render; --server.headless stops Streamlit trying to open a browser on the server.
-    startCommand: >-
-      streamlit run tutor_chat/tutor.py
-      --server.port $PORT
-      --server.address 0.0.0.0
-      --server.headless true
-      --browser.gatherUsageStats false
-    envVars:
-      - key: PYTHON_VERSION
-        value: "3.12.15"
-      # The same value the Django service generated. Without a match, every token is refused and
-      # nobody can get in - which is the correct failure, not an open door.
-      - key: HANDOFF_SECRET
-        fromService:
-          type: web
-          name: hyntor-web
-          envVarKey: HANDOFF_SECRET
-      # The site's PUBLIC address: these links are clicked in a browser, so the internal
-      # hostname from `fromService ... property: host` would not resolve (see TUTOR_CHAT_URL above).
-      - key: HYNTOR_SITE_URL
-        value: https://hyntor-web.onrender.com
-      # Set this in the Render dashboard. Until it is set, the tutor says it is not configured
-      # rather than crashing. The same value goes on hyntor-web.
       - key: ANTHROPIC_API_KEY
         sync: false

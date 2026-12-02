@@ -23,22 +23,42 @@
     <h1>{{ course.code }} class room</h1>
     <p class="lede">{{ course.title }} &middot; {{ term }}</p>
 
-    <p class="note">
-      Everyone taking {{ course.code }} this term is in here. Write
-      <code>{{ mention }}</code> in a message to bring the tutor in &mdash; it answers the message
-      that called it, and stays out of the rest. It can read every document shared in this course,
-      from every term, and will name the one it used.
-    </p>
-
-    <p class="hint">
-      The tutor explains ideas here. It will not hand over answers to graded work in a shared room:
-      for that, <a href="{% url 'course-tutor' course.id %}">open your own tutor</a>, where hints
-      come before answers.
-    </p>
+    {% comment %}
+      The guide sits in its own panel, not as loose paragraphs above the messages: on a chat page
+      everything in one column reads as one block, and a student cannot tell where the house rules
+      stop and the conversation starts.
+    {% endcomment %}
+    <aside class="room-guide">
+      <h2>How this room works</h2>
+      <p>
+        Everyone taking {{ course.code }} this term is in here. Write <code>{{ mention }}</code> in
+        a message to bring the tutor in &mdash; it answers the message that called it, and stays out
+        of the rest. It can read every document shared in this course, from every term, and will
+        name the one it used.
+      </p>
+      <p>
+        The tutor explains ideas here. It will not hand over answers to graded work in a shared
+        room: for that, <a href="{% url 'course-tutor' course.id %}">open your own tutor</a>, where
+        hints come before answers.
+      </p>
+    </aside>
 
     {% if error %}
       <p class="error" role="alert">{{ error }}</p>
     {% endif %}
+
+    {% comment %}
+      One card holds the whole conversation: its heading, the transcript that scrolls inside it, and
+      the box you type into. Keeping the composer inside the same border is what makes the page read
+      as a chat rather than as a list with a form underneath it.
+    {% endcomment %}
+    <section class="chat" aria-label="Class conversation">
+      <header class="chat-head">
+        <span class="chat-head-title">Class conversation</span>
+        <span class="chat-head-meta">
+          {{ messages|length }} message{{ messages|length|pluralize }}
+        </span>
+      </header>
 
     {# data-* attributes are how the polling script finds the room without hard-coding a URL. #}
     <ol
@@ -73,22 +93,23 @@
       {% endfor %}
     </ol>
 
-    {# The redirect after a successful send lands here, so the newest message is on screen. #}
-    <span id="end"></span>
+      <form class="room-form" method="post" action="{% url 'room-send' course.id %}">
+        {% csrf_token %}
+        <label class="sr-only" for="text">Your message</label>
+        <textarea
+          id="text"
+          name="text"
+          rows="2"
+          maxlength="{{ max_length }}"
+          required
+          placeholder="Talk to your class, or write {{ mention }} to ask the tutor..."
+        >{{ draft }}</textarea>
+        <button class="button" type="submit">Send</button>
+      </form>
+    </section>
 
-    <form class="room-form" method="post" action="{% url 'room-send' course.id %}">
-      {% csrf_token %}
-      <label class="sr-only" for="text">Your message</label>
-      <textarea
-        id="text"
-        name="text"
-        rows="3"
-        maxlength="{{ max_length }}"
-        required
-        placeholder="Talk to your class, or write {{ mention }} to ask the tutor..."
-      >{{ draft }}</textarea>
-      <button class="button" type="submit">Send</button>
-    </form>
+    {# The redirect after a successful send lands here, so the card is on screen. #}
+    <span id="end"></span>
   </div>
 
   {% comment %}
@@ -136,6 +157,17 @@
         room.appendChild(item);
       }
 
+      // The transcript scrolls inside the card, so the newest message is out of sight unless we
+      // follow it down. Only when the reader is already at the bottom: yanking the view away from
+      // someone scrolled up reading is worse than making them scroll.
+      function atBottom() {
+        return room.scrollHeight - room.scrollTop - room.clientHeight < 80;
+      }
+
+      function toBottom() {
+        room.scrollTop = room.scrollHeight;
+      }
+
       async function poll() {
         try {
           const response = await fetch(sinceUrl + "?after=" + last, {
@@ -144,10 +176,12 @@
           if (!response.ok) throw new Error(response.status);
 
           const data = await response.json();
+          const follow = atBottom();
           for (const message of data.messages) {
             draw(message);
             last = Math.max(last, message.ordinal);
           }
+          if (data.messages.length && follow) toBottom();
           failures = 0;
         } catch (error) {
           // A dropped request is not worth telling anyone about; the form still works. Give up
@@ -157,6 +191,8 @@
         if (failures < 5) setTimeout(poll, 4000);
       }
 
+      // Open on the newest message, the way every chat does.
+      toBottom();
       setTimeout(poll, 4000);
     })();
   </script>

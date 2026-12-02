@@ -1,18 +1,21 @@
-"""The two ways into the tutor: the hand-off to the 1:1 chat, and the class room.
+"""The tutor: a student's own conversations with the AI, and the class room.
 
-The 1:1 tutor runs as its own Streamlit service, so Django does not render that chat. It checks that
-the visitor is signed in, mints a short-lived signed token saying who they are, and sends the browser
-on with it. See tutor_chat/handoff.py for the token format.
+Both are rendered here, by Django. The tutor used to be a separate Streamlit service reached
+through a signed hand-off token; ADR-0015 ended that. The reason was not tidiness: the tiered tutor
+(TUT-3) lived behind this app's session API and nothing called it, while the page students actually
+opened kept its conversation in Streamlit's session state and asked for hints with a prompt - the
+one thing tutor/tiers.py says cannot be trusted to hold a line.
 
-The class room (ADR-0014) is rendered here instead. A room is shared by a whole class, so it has to
-be stored, and it has to be where the enrollment rows and the course materials already are - which
-is this service, not the Streamlit one.
+So these pages drive `services.send_message`, which is where the tier is decided from the stored
+rows. What a student sees and what the rules say are now the same code path.
+
+Every view checks the same three things in the same order: signed in, enrolled this term, and - for
+anything that spends AI quota - a confirmed email address (T6, N9).
 """
 
 import logging
-from urllib.parse import quote
 
-from django.conf import settings
+from django.core.exceptions import PermissionDenied
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -21,64 +24,22 @@ from django.views.decorators.http import require_http_methods
 
 from courses.models import Enrollment
 from courses.terms import current_term, term_label
-from tutor import rooms
-from tutor.forms import RoomMessageForm
-from tutor.models import CourseRoom
+from tutor import provider, rooms, services
+from tutor.forms import RoomMessageForm, StartConversationForm, TutorMessageForm
+from tutor.models import CourseRoom, TutorMode, TutorSession
+from tutor.tiers import MAX_TIER_SERVED, TIER_LABELS
 from tutor_chat import claude
-from tutor_chat.handoff import make_token
 from tutor_chat.limits import MAX_MESSAGE_LENGTH
 
 log = logging.getLogger(__name__)
 
 
-def tutor_chat(request: HttpRequest) -> HttpResponse:
-    """Open the tutor with no course attached.
+def enrolled_course(request: HttpRequest, course_id: int):
+    """The course this student is taking **this term**, or 404.
 
-    Checks sign-in, then that the email address is confirmed - every reply costs AI quota, so a
-    self-registered account that has proved nothing does not get in. Then mints a short-lived
-    signed token and sends the browser to the Streamlit service.
+    The filter is the access control: a guessed id, another university's course, or a course the
+    caller took in an earlier term all come back as 404 rather than as somebody else's tutor.
     """
-    # Signing in is the whole point of the hand-off: an anonymous visitor gets no token.
-    if not request.user:
-        return redirect("login")
-
-    # Signed in is not enough. Anyone can create an account at a registered domain, and nothing has
-    # checked that they can read mail at that address. Every reply here spends the team's AI quota,
-    # so the tutor is the one place that requires a verified address (T6, N9). The rest of the site
-    # stays open to unverified accounts.
-    if not request.user.is_verified:
-        return render(request, "tutor/verification_required.html", status=403)
-
-    # No tutor service configured (local development, or before the second service is deployed).
-    # Say so plainly rather than redirecting to an empty address (G6).
-    if not settings.TUTOR_CHAT_URL:
-        return render(request, "tutor/not_configured.html", status=503)
-
-    # Makes a signed token with the user's id, email and display name, then redirects to the tutor
-    # chat URL with the token as a query parameter.
-    token = make_token(
-        settings.HANDOFF_SECRET,
-        user_id=request.user.pk,
-        email=request.user.email,
-        display_name=request.user.display_name,
-    )
-    return redirect(f"{settings.TUTOR_CHAT_URL}?t={quote(token)}")
-
-
-@require_http_methods(["GET"])
-def course_tutor(request: HttpRequest, course_id: int) -> HttpResponse:
-    """Open the tutor for one course.
-
-    Same hand-off as tutor_chat, with the course added to the signed token. A teammate is building
-    the per-course tutor pages on the Streamlit side; this view is the seam they read `course_id`
-    and `course_code` from, and it guarantees the person is actually enrolled before issuing one.
-    """
-    if not request.user:
-        return redirect("login")
-    if not request.user.is_verified:
-        return render(request, "tutor/verification_required.html", status=403)
-
-    # Enrolled this term, at this university. A guessed id gets a 404, not a token.
     enrollment = get_object_or_404(
         Enrollment.objects.select_related("course"),
         user=request.user,
@@ -86,39 +47,179 @@ def course_tutor(request: HttpRequest, course_id: int) -> HttpResponse:
         course__university=request.user.university,
         term=current_term(),
     )
+    return enrollment.course
 
-    if not settings.TUTOR_CHAT_URL:
-        return render(request, "tutor/not_configured.html", status=503)
 
-    token = make_token(
-        settings.HANDOFF_SECRET,
-        user_id=request.user.pk,
-        email=request.user.email,
-        display_name=request.user.display_name,
-        course_id=enrollment.course.pk,
-        course_code=enrollment.course.code,
+def needs_confirmed_email(request: HttpRequest) -> HttpResponse | None:
+    """The page to show instead, when this account has not confirmed its address.
+
+    Signed in is not enough to spend AI quota. Anyone can create an account at a registered domain,
+    and nothing has checked that they can read mail there (T6, N9). Returns None when they may pass.
+    """
+    if request.user.is_verified:
+        return None
+    return render(request, "tutor/verification_required.html", status=403)
+
+
+# --------------------------------------------------------------------------- a student's own tutor
+
+
+@require_http_methods(["GET"])
+def course_tutor(request: HttpRequest, course_id: int) -> HttpResponse:
+    """The student's conversations for one course, and the form that starts another (TUT-2)."""
+    if not request.user:
+        return redirect("login")
+
+    course = enrolled_course(request, course_id)
+    if refusal := needs_confirmed_email(request):
+        return refusal
+
+    sessions = (
+        TutorSession.objects.filter(student=request.user, course=course)
+        .order_by("-last_activity_at", "-pk")
+        .prefetch_related("messages")
     )
-    return redirect(f"{settings.TUTOR_CHAT_URL}?t={quote(token)}")
+
+    return render(
+        request,
+        "tutor/course.html",
+        {
+            "course": course,
+            "sessions": sessions,
+            "term": term_label(current_term()),
+            "configured": claude.is_configured(),
+            "modes": TutorMode.choices,
+        },
+    )
+
+
+@csrf_protect
+@require_http_methods(["POST"])
+def start_conversation(request: HttpRequest, course_id: int) -> HttpResponse:
+    """Open a conversation in concept or assignment mode. The mode cannot change afterwards."""
+    if not request.user:
+        return redirect("login")
+
+    course = enrolled_course(request, course_id)
+    if refusal := needs_confirmed_email(request):
+        return refusal
+
+    form = StartConversationForm(request.POST)
+    if not form.is_valid():
+        return redirect("course-tutor", course_id=course.pk)
+
+    session = services.start_session(request.user, course.pk, form.cleaned_data["mode"])
+    return redirect("tutor-conversation", course_id=course.pk, session_id=session.pk)
+
+
+def render_conversation(request: HttpRequest, session: TutorSession, *, error="", draft="", status=200):
+    """One conversation. Also used to show a failed send in place, with the message kept."""
+    messages = list(session.messages.order_by("ordinal").prefetch_related("citations__chunk__material"))
+
+    # The badge's words, attached here rather than looked up in the template: Django's template
+    # language cannot index a dict by a variable key, and a one-line loop beats a custom filter.
+    for message in messages:
+        message.tier_label = TIER_LABELS.get(message.hint_tier, "")
+
+    return render(
+        request,
+        "tutor/conversation.html",
+        {
+            "course": session.course,
+            "session": session,
+            "messages": messages,
+            "assignment_mode": session.mode == TutorMode.ASSIGNMENT,
+            "max_tier": MAX_TIER_SERVED,
+            "max_length": MAX_MESSAGE_LENGTH,
+            "configured": claude.is_configured(),
+            "error": error,
+            "draft": draft,
+        },
+        status=status,
+    )
+
+
+@require_http_methods(["GET"])
+def conversation(request: HttpRequest, course_id: int, session_id: int) -> HttpResponse:
+    """Read one of your own conversations."""
+    if not request.user:
+        return redirect("login")
+
+    enrolled_course(request, course_id)
+    # get_own_session is what makes it yours: someone else's id raises PermissionDenied, not a page.
+    session = services.get_own_session(request.user, session_id)
+    if session.course_id != course_id:
+        raise PermissionDenied
+
+    return render_conversation(request, session)
+
+
+@csrf_protect
+@require_http_methods(["GET", "POST"])
+def send_tutor_message(request: HttpRequest, course_id: int, session_id: int) -> HttpResponse:
+    """Ask the tutor. The tier is decided in services.send_message, never here and never by the form.
+
+    A GET - a refresh, a bookmark, a copied link - goes back to the conversation rather than to a
+    405, the same courtesy the library's upload URL gives.
+    """
+    if not request.user:
+        return redirect("login")
+    if request.method == "GET":
+        return redirect("tutor-conversation", course_id=course_id, session_id=session_id)
+
+    enrolled_course(request, course_id)
+    if refusal := needs_confirmed_email(request):
+        return refusal
+
+    session = services.get_own_session(request.user, session_id)
+    if session.course_id != course_id:
+        raise PermissionDenied
+
+    form = TutorMessageForm(request.POST)
+    if not form.is_valid():
+        return render_conversation(
+            request,
+            session,
+            error=f"A question cannot be empty, and must be under {MAX_MESSAGE_LENGTH} characters.",
+            draft=request.POST.get("text", ""),
+            status=400,
+        )
+
+    try:
+        services.send_message(request.user, session.pk, form.cleaned_data["text"], provider.reply_for)
+    except claude.Declined:
+        return render_conversation(
+            request,
+            session,
+            error="The tutor would not answer that one. Try asking it differently.",
+            draft=form.cleaned_data["text"],
+        )
+    except Exception as exc:  # noqa: BLE001 - a page must not 500 because the provider had a moment
+        # Nothing was stored: the whole exchange is one transaction, so the tier has not moved and
+        # the question can simply be asked again (F2).
+        log.exception("The tutor failed to reply in session %s", session.pk)
+        return render_conversation(
+            request,
+            session,
+            error=f"The tutor could not be reached ({type(exc).__name__}). "
+            "Your question was not sent - try again.",
+            draft=form.cleaned_data["text"],
+        )
+
+    url = reverse("tutor-conversation", args=[course_id, session.pk])
+    return redirect(f"{url}#end")
+
+
+# --------------------------------------------------------------------------- the class room
 
 
 def room_for_request(request: HttpRequest, course_id: int) -> CourseRoom:
     """This term's room for a course the caller is enrolled in, or 404.
 
-    The enrollment filter is the access control, and it is deliberately stricter than the library's
-    (courses/views.py `member_course`, which accepts any term). The library is a shared archive that
-    outlives the semester (G2); a room is a conversation between the people taking the course *now*,
-    so being enrolled this term is what gets you in. A guessed course id gets a 404, not a room.
-
     Shared by the page, its form and the JSON it polls, so all three agree on who may read a room.
     """
-    enrollment = get_object_or_404(
-        Enrollment.objects.select_related("course"),
-        user=request.user,
-        course_id=course_id,
-        course__university=request.user.university,
-        term=current_term(),
-    )
-    return rooms.room_for(enrollment.course, current_term())
+    course = enrolled_course(request, course_id)
+    return rooms.room_for(course, current_term())
 
 
 def render_room(request: HttpRequest, room: CourseRoom, *, error="", draft="", status=200):
@@ -147,7 +248,7 @@ def course_room(request: HttpRequest, course_id: int) -> HttpResponse:
     """The class room for one course this term (ADR-0014).
 
     No email-verification check to read it: watching a conversation spends no AI quota. Sending a
-    message that calls the tutor in does, and that is where the check lives (`send_room_message`).
+    message that calls the tutor in does, and that is where the check lives.
     """
     if not request.user:
         return redirect("login")
@@ -157,11 +258,7 @@ def course_room(request: HttpRequest, course_id: int) -> HttpResponse:
 @csrf_protect
 @require_http_methods(["GET", "POST"])
 def send_room_message(request: HttpRequest, course_id: int) -> HttpResponse:
-    """Post one message to the room, and get the tutor's reply if it was addressed.
-
-    A GET here - a refresh, a bookmark, a copied link - goes back to the room rather than to a 405,
-    the same courtesy the library's upload URL gives (courses/views.py).
-    """
+    """Post one message to the room, and get the tutor's reply if it was addressed."""
     if not request.user:
         return redirect("login")
     if request.method == "GET":
@@ -180,9 +277,8 @@ def send_room_message(request: HttpRequest, course_id: int) -> HttpResponse:
 
     text = form.cleaned_data["text"]
 
-    # Signed in is not enough to call the tutor in. Anyone can create an account at a registered
-    # domain, and every reply spends the team's quota (T6, N9) - the same rule the 1:1 tutor has.
-    # Talking to classmates is free, so an unverified account can still do that.
+    # Talking to classmates is free; calling the tutor in spends quota, so only that needs the
+    # confirmed address.
     if rooms.addresses_tutor(text) and not request.user.is_verified:
         return render_room(
             request,
