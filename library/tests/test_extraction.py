@@ -324,6 +324,26 @@ class TryIndexTests(StoredMaterialTestCase):
         self.assertEqual(material.extraction_status, ExtractionStatus.FAILED)
         self.assertEqual(material.chunks.count(), 0)
 
+    def test_the_reason_is_kept_for_the_material_page(self):
+        """LIB-4 shows the student why their file could not be read."""
+        material = self.a_stored_material(data=b"%PDF-1.4\nnonsense", kind=FileKind.PDF)
+
+        extraction.try_index(material)
+
+        material.refresh_from_db()
+        self.assertIn("could not be read", material.extraction_error)
+
+    def test_a_later_success_clears_the_old_reason(self):
+        material = self.a_stored_material()
+        material.extraction_status = ExtractionStatus.FAILED
+        material.extraction_error = "An old reason."
+        material.save()
+
+        extraction.try_index(material)
+
+        material.refresh_from_db()
+        self.assertEqual(material.extraction_error, "")
+
     def test_the_file_is_kept_even_when_its_text_cannot_be_read(self):
         """A material the tutor cannot read is still a file the student shared."""
         material = self.a_stored_material(data=b"%PDF-1.4\nnonsense", kind=FileKind.PDF)

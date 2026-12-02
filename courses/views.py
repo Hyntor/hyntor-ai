@@ -1,15 +1,17 @@
-"""Joining and leaving a course (CRS-2), the course library (CRS-4) and uploading to it (LIB-1).
+"""Joining and leaving a course (CRS-2), the course library (CRS-4), uploading to it (LIB-1), and
+one material's page and download (LIB-4).
 
 A student joins a course for the current term, which creates an Enrollment row. The home page then
 shows one card per joined course, and each card leads to that course's tutor and its library.
 """
 
+import logging
 import re
 
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import IntegrityError
-from django.http import HttpRequest, HttpResponse
+from django.http import FileResponse, Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.csrf import csrf_exempt, csrf_protect
@@ -18,10 +20,21 @@ from django.views.decorators.http import require_http_methods
 from courses.models import Course, Enrollment
 from courses.terms import current_term, term_label
 from library import uploads
-from library.models import Material
+from library.models import FileKind, Material
+
+log = logging.getLogger(__name__)
 
 # Materials per page of the course library (CRS-4).
 LIBRARY_PAGE_SIZE = 20
+
+# What a download says the file is, from file_kind, which the upload read from the bytes (C2). Stated
+# rather than guessed: Python's own table has no .docx or .pptx, so a server without a system MIME
+# list would otherwise send them as application/octet-stream.
+CONTENT_TYPES = {
+    FileKind.PDF: "application/pdf",
+    FileKind.DOCX: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    FileKind.PPTX: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+}
 
 
 def joinable_courses(user) -> list[Course]:
@@ -242,3 +255,60 @@ def _upload_material(request: HttpRequest, course_id: int) -> HttpResponse:
     # Redirect after POST, so refreshing the page does not offer to upload the file again.
     library = reverse("course-library", args=[course.pk])
     return redirect(f"{library}?uploaded={material.pk}#material-{material.pk}")
+
+
+# --------------------------------------------------------------------------- one material (LIB-4)
+
+
+def listed_material(request: HttpRequest, course_id: int, material_id: int):
+    """The course and one of its listed materials, for a member of that course.
+
+    Membership is checked first, so someone outside the course gets 403 whatever the material id,
+    and cannot learn which ids exist. A removed material (E3), or one from another course, is 404.
+    """
+    course, _ = member_course(request, course_id)
+    material = get_object_or_404(
+        Material.objects.select_related("uploader"), pk=material_id, course=course, removed_at__isnull=True
+    )
+    return course, material
+
+
+@require_http_methods(["GET"])
+def material_detail(request: HttpRequest, course_id: int, material_id: int) -> HttpResponse:
+    """One material (LIB-4, #37): what it is, who shared it, and its text passage by passage.
+
+    Each passage carries the anchor #chunk-<ordinal>, so a tutor citation can link straight to it.
+    """
+    if not request.user:
+        return redirect("login")
+    course, material = listed_material(request, course_id, material_id)
+    context = {"course": course, "material": material, "chunks": material.chunks.order_by("ordinal")}
+    return render(request, "courses/material.html", context)
+
+
+@require_http_methods(["GET"])
+def material_download(request: HttpRequest, course_id: int, material_id: int) -> HttpResponse:
+    """The file itself, for members of its course only (LIB-4, #37).
+
+    Stored files have no public URL, so this view is the only way the bytes leave the server and the
+    enrollment check cannot be skipped. The file is always sent as an attachment, never shown
+    inline: it is a stranger's upload, and opening it as a page of this site would give it our origin.
+    """
+    if not request.user:
+        return redirect("login")
+    _, material = listed_material(request, course_id, material_id)
+
+    try:
+        stored = uploads.material_storage().open(material.storage_key)
+    except FileNotFoundError:
+        # The row survived but the bytes did not, say after a disk was replaced. Logged by id so an
+        # administrator can find it; the student sees a plain 404.
+        log.warning("Stored file missing for material %s", material.pk)
+        raise Http404 from None
+
+    return FileResponse(
+        stored,
+        as_attachment=True,
+        filename=f"{material.title}.{material.file_kind}",
+        content_type=CONTENT_TYPES[material.file_kind],
+    )

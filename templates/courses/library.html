@@ -52,7 +52,7 @@
       <ul class="materials">
         {% for material in page.object_list %}
           <li class="material" id="material-{{ material.pk }}">
-            <span class="material-title">{{ material.title }}</span>
+            <a class="material-title" href="{% url 'material-detail' course.id material.pk %}">{{ material.title }}</a>
             <span class="badge badge-{{ material.extraction_status }}">{{ material.get_extraction_status_display }}</span>
             <span class="material-meta">
               {{ material.get_file_kind_display }} &middot; {{ material.uploader.display_name }}
