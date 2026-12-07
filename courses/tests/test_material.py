@@ -51,10 +51,15 @@ class StoredFileTestCase(TestCase):
         return material
 
     def download(self, client, material=None):
-        """GET the file. The response holds it open until closed, and Windows will not delete an
-        open file, so it is closed before the temporary folder is removed (cleanups run last-first)."""
+        """GET the file and read it to the end, as a browser would.
+
+        Reading it through is what closes the file, and Windows will not delete an open one. Calling
+        response.close() directly would also close it, but it fires request_finished, which closes
+        the database connection in the middle of the test (PostgreSQL in CI; in-memory SQLite
+        ignores it). The test client's own close, at the end of the content, avoids that.
+        """
         response = client.get(download_url(material or self.material))
-        self.addCleanup(response.close)
+        response.body = response.getvalue()
         return response
 
 
@@ -148,7 +153,7 @@ class DownloadTests(StoredFileTestCase):
     def test_a_member_gets_the_exact_bytes(self):
         response = self.download(self.member)
 
-        self.assertEqual(b"".join(response.streaming_content), PDF_BYTES)
+        self.assertEqual(response.body, PDF_BYTES)
 
     def test_it_is_an_attachment_named_after_the_title(self):
         material = self.a_stored_material(data=b"%PDF-1.4\nother", title="Loop notes")
