@@ -273,6 +273,33 @@ def listed_material(request: HttpRequest, course_id: int, material_id: int):
     return course, material
 
 
+# A line that starts a list item: a bullet (Word and PowerPoint often draw theirs from a symbol
+# font, which arrives as a private-use character), a dash, or a number.
+LIST_ITEM = re.compile(r"^(?:[•●▪◦‣∙·*\-–-]|\d+[.)])\s")
+
+
+def reflowed(text: str) -> str:
+    """A PDF's text as paragraphs rather than as the lines it was laid out in.
+
+    A PDF ends a line wherever the page or a text box did, so shown as it is, prose breaks in mid-
+    sentence and a slide reads one or two words per row. Its lines are joined with a space. A blank
+    line (a page break) still starts a paragraph, and a list item still starts a line.
+    """
+    paragraphs = []
+    for block in re.split(r"\n\s*\n", text):
+        lines = []
+        for line in (line.strip() for line in block.splitlines()):
+            if not line:
+                continue
+            if lines and not LIST_ITEM.match(line):
+                lines[-1] += " " + line
+            else:
+                lines.append(line)
+        if lines:
+            paragraphs.append("\n".join(lines))
+    return "\n\n".join(paragraphs)
+
+
 @require_http_methods(["GET"])
 def material_detail(request: HttpRequest, course_id: int, material_id: int) -> HttpResponse:
     """One material (LIB-4, #37): what it is, who shared it, and its text passage by passage.
@@ -282,7 +309,13 @@ def material_detail(request: HttpRequest, course_id: int, material_id: int) -> H
     if not request.user:
         return redirect("login")
     course, material = listed_material(request, course_id, material_id)
-    context = {"course": course, "material": material, "chunks": material.chunks.order_by("ordinal")}
+    chunks = list(material.chunks.order_by("ordinal"))
+    if material.file_kind == FileKind.PDF:
+        # For display only; these objects are never saved. In Word and PowerPoint a new line is one
+        # the author made, so their text is shown as it is.
+        for chunk in chunks:
+            chunk.text = reflowed(chunk.text)
+    context = {"course": course, "material": material, "chunks": chunks}
     return render(request, "courses/material.html", context)
 
 

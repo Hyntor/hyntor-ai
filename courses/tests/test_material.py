@@ -235,6 +235,38 @@ class PageTests(TestCase):
         self.assertNotContains(response, "<script>alert(1)</script>")
         self.assertContains(response, "&lt;script&gt;alert(1)&lt;/script&gt;")
 
+    def test_a_pdfs_lines_read_as_paragraphs(self):
+        """A PDF ends a line wherever the page or a slide's text box did. Shown as it is, a slide
+        reads one or two words per row; joined up, it reads like the file."""
+        material = factories.a_material(self.course, file_kind=FileKind.PDF)
+        factories.a_chunk(material, text="A linked list\nstores each value\nin a node.\n\nNext page")
+
+        response = self.member.get(detail_url(material))
+
+        self.assertContains(response, "<p>A linked list stores each value in a node.</p>", html=True)
+        self.assertContains(response, "<p>Next page</p>", html=True)
+
+    def test_a_pdfs_list_items_keep_their_own_lines(self):
+        material = factories.a_material(self.course, file_kind=FileKind.PDF)
+        factories.a_chunk(material, text="Stacks\n• push and\npop\n• peek\n1. first\n2) second")
+
+        response = self.member.get(detail_url(material))
+
+        self.assertContains(
+            response, "<p>Stacks<br>• push and pop<br>• peek<br>1. first<br>2) second</p>", html=True
+        )
+
+    def test_word_and_powerpoint_line_breaks_are_kept(self):
+        """There a new line is one the author made: a bullet, a heading, a table row."""
+        for kind in (FileKind.DOCX, FileKind.PPTX):
+            with self.subTest(kind=kind):
+                material = factories.a_material(self.course, file_kind=kind)
+                factories.a_chunk(material, text="Stack\nLast in, first out")
+
+                response = self.member.get(detail_url(material))
+
+                self.assertContains(response, "<p>Stack<br>Last in, first out</p>", html=True)
+
     def test_a_failed_material_shows_the_reason_and_asks_for_a_readable_version(self):
         material = factories.a_material(
             self.course,

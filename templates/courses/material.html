@@ -35,7 +35,10 @@
       </p>
     {% elif chunks %}
       <h2 class="section-title">Text</h2>
-      <p class="note">What the tutor reads from this file, in {{ chunks|length }} passage{{ chunks|length|pluralize }}.</p>
+      <p class="note">
+        What the tutor reads from this file, in {{ chunks|length }} passage{{ chunks|length|pluralize }}.
+        Pictures and layout are only in the download.
+      </p>
       <ol class="passages">
         {% for chunk in chunks %}
           <li class="passage" id="chunk-{{ chunk.ordinal }}">{{ chunk.text|linebreaks }}</li>
