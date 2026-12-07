@@ -43,6 +43,8 @@ class Material(models.Model):
     extraction_status = models.CharField(
         max_length=20, choices=ExtractionStatus, default=ExtractionStatus.PENDING
     )
+    # Why extraction failed, in a sentence for the student (LIB-4). Empty unless the status is failed.
+    extraction_error = models.TextField(blank=True, default="")
     uploaded_at = models.DateTimeField(auto_now_add=True)
     removed_at = models.DateTimeField(null=True, blank=True)
     removed_by = models.ForeignKey(

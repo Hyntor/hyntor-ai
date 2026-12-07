@@ -234,7 +234,8 @@ def index_material(material) -> int:
             ]
         )
         material.extraction_status = ExtractionStatus.INDEXED
-        material.save(update_fields=["extraction_status"])
+        material.extraction_error = ""
+        material.save(update_fields=["extraction_status", "extraction_error"])
 
     return len(chunks)
 
@@ -246,16 +247,16 @@ def try_index(material) -> bool:
     kept and listed, the material is marked `failed`, and the library shows that badge - the student
     can see their file arrived and that the tutor cannot read it.
 
-    The reason goes to the log rather than to the row. `Material` has no column for it, and adding
-    one is worth doing when something shows it to the student; until then the log is where an
-    administrator looks.
+    The reason goes to the log and to the row: the material's page (LIB-4) shows it to the student,
+    with a request for a version the tutor can read.
     """
     try:
         count = index_material(material)
     except ExtractionFailed as exc:
         log.warning("Extraction failed for material %s (%s): %s", material.pk, material.title, exc)
         material.extraction_status = ExtractionStatus.FAILED
-        material.save(update_fields=["extraction_status"])
+        material.extraction_error = str(exc)
+        material.save(update_fields=["extraction_status", "extraction_error"])
         return False
 
     log.info("Indexed material %s (%s) into %s chunk(s)", material.pk, material.title, count)
